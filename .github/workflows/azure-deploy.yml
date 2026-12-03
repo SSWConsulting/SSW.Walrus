@@ -51,9 +51,20 @@ jobs:
 
       - name: Deploy infrastructure (Bicep)
         run: |
-          az deployment group create \
+          DASHBOARD_ACCOUNT=$(az deployment group create \
             --resource-group "$AZURE_RESOURCE_GROUP" \
             --template-file infra/main.bicep \
             --parameters "infra/${WALRUS_ENVIRONMENT}.bicepparam" \
             --parameters imageTag=latest \
-            --parameters deployConnections=${{ vars.WALRUS_DEPLOY_CONNECTIONS || 'true' }}
+            --parameters deployConnections=${{ vars.WALRUS_DEPLOY_CONNECTIONS || 'true' }} \
+            --query properties.outputs.dashboardStorageAccountName.value -o tsv)
+          echo "DASHBOARD_ACCOUNT=$DASHBOARD_ACCOUNT" >> "$GITHUB_ENV"
+
+      # Static website hosting is a data-plane setting that Bicep cannot set. Without it the
+      # dashboard URL answers 404 WebsiteDisabled even though the files are in $web.
+      - name: Enable dashboard static website
+        run: |
+          az storage blob service-properties update \
+            --account-name "$DASHBOARD_ACCOUNT" --auth-mode key \
+            --static-website --index-document index.html --404-document index.html \
+            --query staticWebsite.enabled -o tsv

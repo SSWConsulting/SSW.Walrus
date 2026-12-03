@@ -713,6 +713,13 @@ def _norm_text(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
+def _name_key(name):
+    """Respondent lookup key. Some exports add a tag to the Name column
+    ("Brady Stroud [SSW]") and the agents write the plain name, so both forms
+    must give the same key."""
+    return _norm_text(re.sub(r"\s*\[[^\]]*\]", " ", str(name or "")))
+
+
 class QuoteGrounder:
     def __init__(self, paths):
         self.sources = [os.path.basename(p) for p in paths]
@@ -725,7 +732,7 @@ class QuoteGrounder:
             self.rows.extend(rows)
             for row in rows:
                 name_col = _find_name_col(list(row.keys()))
-                nm = _norm_text(row.get(name_col, "") if name_col else "")
+                nm = _name_key(row.get(name_col, "") if name_col else "")
                 for h, v in row.items():
                     v = str(v or "").strip()
                     if v:
@@ -738,7 +745,7 @@ class QuoteGrounder:
         self.dropped_items = []
 
     def _corpus_for(self, name):
-        cells = self.by_name.get(_norm_text(name))
+        cells = self.by_name.get(_name_key(name))
         if cells:
             return cells, " ||| ".join(_norm_text(c) for c in cells)
         return None, self.global_corpus
@@ -783,7 +790,7 @@ class QuoteGrounder:
         t = _norm_text(text)
         if not t:
             return None
-        for h, v in self.cells_by_name.get(_norm_text(name), []):
+        for h, v in self.cells_by_name.get(_name_key(name), []):
             if t in _norm_text(v):
                 return h
         return None
@@ -791,7 +798,7 @@ class QuoteGrounder:
     def holds(self, name, text, header):
         """True when every fragment of text (split on an ellipsis) sits in this
         respondent's answer to that header."""
-        cell = next((v for h, v in self.cells_by_name.get(_norm_text(name), [])
+        cell = next((v for h, v in self.cells_by_name.get(_name_key(name), [])
                      if re.sub(r"\s+", " ", h).strip() == header), None)
         if cell is None:
             return False

@@ -66,6 +66,23 @@ def main():
     assert set(fav["distribution"]) == {"Claude Code", "Copilot CLI"}  # "N. " prefix stripped
 
     os.unlink(path)
+    # an export that tags the Name column ("[SSW]") still grounds, locates and
+    # holds the quote under the plain name the agents write
+    with tempfile.NamedTemporaryFile("w", suffix=".csv", newline="", delete=False) as f:
+        w = csv.writer(f)
+        w.writerow(["Name", "Q1"])
+        w.writerow(["Carol White [SSW]", "Security scans in the PR caught a leaked key."])
+        w.writerow(["Dan Brown [SSW]", "Too many false positives to trust it."])
+        tagged = f.name
+    t = bc.QuoteGrounder([tagged])
+    quote = "Security scans in the PR caught a leaked key."
+    assert t.locate("Carol White", quote) == "Q1"
+    assert t.locate("Carol White [SSW]", quote) == "Q1"
+    assert t.holds("Carol White", quote, "Q1")
+    # the plain name still checks only that person's own answers
+    assert t.ground("Carol White", "Too many false positives to trust it.") is None
+    os.unlink(tagged)
+
     print("test_quote_grounding: OK")
 
 

@@ -159,7 +159,7 @@ Monday 8am AEST
 | Dashboard Storage | `sawalrus{env}web` | Static website (`$web`) hosting for dashboards |
 | Container App Env | `ce-walrus-{env}` | Container runtime environment |
 | Container App Job | `job-walrus-{env}` | Claude Code processor |
-| Logic App | `logic-walrus-{env}` | Weekly run: SharePoint → job → email |
+| Logic Apps | `logic-walrus-{env}-run`, `logic-walrus-{env}` | Run one week (SharePoint → job → email), and the Monday schedule that calls it. Re-run past weeks with the *Re-run survey weeks* GitHub Action |
 | API connections | `conn-sharepoint-walrus-{env}`, `conn-office365-walrus-{env}` | SharePoint + Outlook, authorised once |
 | Failed-run alert | `alert-walrus-{env}-runs-failed` + `ag-walrus-{env}` | Emails the alert list if a run fails |
 

@@ -3,7 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const def = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'infra', 'logicapp', 'workflow.json'), 'utf8'));
+const load = (name) => JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'infra', 'logicapp', name), 'utf8'));
+// workflow.json runs one week given its date; weekly.json is the Monday schedule that calls it.
+const def = load('workflow.json');
+const weekly = load('weekly.json');
 
 // Depth-first search through actions, If/else branches and scopes.
 function findAction(node, name) {
@@ -30,7 +33,7 @@ function allActions(node, out = []) {
 }
 
 test('test_trigger_is_monday_8am_aest', () => {
-  const trigger = def.triggers.Weekly;
+  const trigger = weekly.triggers.Weekly;
   assert.equal(trigger.type, 'Recurrence');
   assert.deepEqual(trigger.recurrence, {
     frequency: 'Week',
@@ -41,12 +44,35 @@ test('test_trigger_is_monday_8am_aest', () => {
 });
 
 test('test_trigger_runs_one_at_a_time', () => {
-  assert.equal(def.triggers.Weekly.runtimeConfiguration.concurrency.runs, 1);
+  assert.equal(weekly.triggers.Weekly.runtimeConfiguration.concurrency.runs, 1);
+});
+
+test('test_week_run_takes_a_date_and_runs_one_at_a_time', () => {
+  const trigger = def.triggers.manual;
+  assert.equal(trigger.type, 'Request');
+  assert.equal(trigger.operationOptions, 'EnableSchemaValidation');
+  assert.deepEqual(trigger.inputs.schema.required, ['date']);
+  assert.equal(trigger.inputs.schema.properties.email.type, 'boolean');
+  assert.ok(new RegExp(trigger.inputs.schema.properties.date.pattern).test('2026-11-28'));
+  assert.ok(!new RegExp(trigger.inputs.schema.properties.date.pattern).test('28/11/2026'));
+  // Back-filled weeks queue behind each other instead of starting the job in parallel.
+  assert.equal(trigger.runtimeConfiguration.concurrency.runs, 1);
+  assert.ok(trigger.runtimeConfiguration.concurrency.maximumWaitingRuns >= 10);
+  assert.equal(findAction(def, 'Survey_date').inputs, "@triggerBody()?['date']");
+});
+
+test('test_monday_schedule_calls_the_week_run_with_email', () => {
+  const call = weekly.actions.Run_week;
+  assert.equal(call.type, 'Workflow');
+  assert.equal(call.inputs.host.triggerName, 'manual');
+  assert.equal(call.inputs.host.workflow.id, "@parameters('runWorkflowId')");
+  assert.deepEqual(call.inputs.body, { date: "@outputs('Survey_date')", email: true });
+  assert.deepEqual(call.runAfter, { Survey_date: ['Succeeded'] });
 });
 
 test('test_survey_date_is_most_recent_friday_in_aest', () => {
   // dayOfWeek: Sun=0 … Sat=6. (day + 2) % 7 is the days back to Friday: Mon → 3.
-  const date = findAction(def, 'Survey_date').inputs;
+  const date = weekly.actions.Survey_date.inputs;
   assert.ok(date.includes("convertFromUtc(utcNow(), 'AUS Eastern Standard Time')"));
   assert.ok(date.includes('mod(add(dayOfWeek('));
   assert.ok(date.includes(", 2), 7)"));
@@ -116,6 +142,8 @@ test('test_done_files_are_skipped', () => {
   // A missing marker is a 404, which fails Check_done; the branch must still run.
   assert.deepEqual(done.runAfter, { Check_done: ['Succeeded', 'Failed'] });
   assert.ok(JSON.stringify(done.expression).includes("outputs('Check_done')?['statusCode']"));
+  // Only an emailing run skips a week that was already sent: a re-run without email rebuilds it.
+  assert.ok(JSON.stringify(done.expression).includes("equals(triggerBody()?['email'], true)"));
   assert.deepEqual(done.actions, {});
   assert.ok(done.else.actions.Process_file);
   assert.ok(done.else.actions.Alert_on_failure);
@@ -124,7 +152,7 @@ test('test_done_files_are_skipped', () => {
 test('test_null_dashboard_url_alerts_and_does_not_mark_done', () => {
   const cond = findAction(def, 'Succeeded_with_dashboard');
   assert.ok(JSON.stringify(cond.expression).includes('dashboardUrl'));
-  assert.ok(cond.actions.Mark_done, 'mark done only on the success branch');
+  assert.ok(cond.actions.Email_requested.actions.Mark_done, 'mark done only on the success branch');
   assert.ok(!cond.else.actions.Mark_done);
   const marks = allActions(def).filter(([name]) => name === 'Mark_done');
   assert.equal(marks.length, 1);
@@ -132,7 +160,7 @@ test('test_null_dashboard_url_alerts_and_does_not_mark_done', () => {
 });
 
 test('test_mark_done_writes_the_marker_check_done_reads', () => {
-  const mark = findAction(def, 'Succeeded_with_dashboard').actions.Mark_done;
+  const mark = findAction(def, 'Mark_done');
   assert.equal(mark.inputs.method, 'PUT');
   assert.equal(mark.inputs.uri, findAction(def, 'Check_done').inputs.uri);
   assert.equal(mark.inputs.headers['x-ms-blob-type'], 'BlockBlob');
@@ -146,7 +174,7 @@ test('test_missing_result_blob_still_alerts', () => {
 });
 
 test('test_mark_done_failure_sends_distinct_alert', () => {
-  const alert = findAction(def, 'Succeeded_with_dashboard').actions.Send_mark_done_alert;
+  const alert = findAction(def, 'Send_mark_done_alert');
   assert.ok(alert, 'a failed marker needs its own alert');
   assert.deepEqual(alert.runAfter, { Mark_done: ['Failed', 'TimedOut'] });
   assert.ok(alert.inputs.body.Subject.includes('not marked done'));
@@ -170,4 +198,16 @@ test('test_start_job_sends_only_name_image_resources_env', () => {
   assert.equal(typeof container, 'object');
   assert.deepEqual(Object.keys(container).sort(), ['env', 'image', 'name', 'resources']);
   assert.ok(container.env.includes("outputs('Run_env')"));
+});
+
+test('test_email_and_done_marker_only_when_asked', () => {
+  const ok = findAction(def, 'Succeeded_with_dashboard');
+  assert.deepEqual(Object.keys(ok.actions), ['Email_requested']);
+  const gate = ok.actions.Email_requested;
+  assert.deepEqual(gate.expression, { and: [{ equals: ["@equals(triggerBody()?['email'], true)", true] }] });
+  for (const name of ['Send_result_email', 'Mark_done', 'Send_mark_done_alert']) {
+    assert.ok(gate.actions[name], `${name} must sit behind the email flag`);
+  }
+  const emails = allActions(def).filter(([name]) => name === 'Send_result_email');
+  assert.equal(emails.length, 1);
 });

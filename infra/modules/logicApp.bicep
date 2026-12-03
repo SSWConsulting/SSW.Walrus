@@ -1,8 +1,11 @@
-// The weekly Walrus run: Monday 8am AEST, last Friday's export from the SharePoint
-// folder -> survey-inbox blob -> start the Container App Job -> wait -> read
-// survey-results/{run}.json -> email -> write survey-results/processed/{file}.json.
-// The workflow definition lives in ../logicapp/workflow.json; everything
-// environment-specific is passed in as workflow parameters.
+// Two workflows:
+// - logic-{project}-{env}-run processes one week, given its date: the export from the
+//   SharePoint folder -> survey-inbox blob -> start the Container App Job -> wait -> read
+//   survey-results/{run}.json -> (only when asked) email + survey-results/processed/{file}.json.
+//   Definition: ../logicapp/workflow.json. The re-run GitHub Action calls it for past weeks.
+// - logic-{project}-{env} is the Monday 8am AEST schedule: it works out last Friday and
+//   calls the run workflow with email on. Definition: ../logicapp/weekly.json.
+// Everything environment-specific is passed in as workflow parameters.
 
 @description('Project name prefix')
 param project string
@@ -37,7 +40,7 @@ param alertEmailTo array
 @description('Result email Bcc recipients (empty in dev mode)')
 param resultEmailBcc array
 
-@description('Run on the Monday schedule (false keeps the workflow disabled, e.g. staging)')
+@description('Run on the Monday schedule (false keeps the schedule disabled, e.g. staging). The run workflow stays enabled so a week can be run by hand.')
 param scheduleEnabled bool
 
 @description('Cost category tag')
@@ -46,8 +49,8 @@ param costCategoryTag object
 var sharePointConnectionName = 'conn-sharepoint-${project}-${environment}'
 var office365ConnectionName = 'conn-office365-${project}-${environment}'
 
-resource workflow 'Microsoft.Logic/workflows@2019-05-01' = {
-  name: 'logic-${project}-${environment}'
+resource runWorkflow 'Microsoft.Logic/workflows@2019-05-01' = {
+  name: 'logic-${project}-${environment}-run'
   location: location
   identity: {
     type: 'UserAssigned'
@@ -56,7 +59,7 @@ resource workflow 'Microsoft.Logic/workflows@2019-05-01' = {
     }
   }
   properties: {
-    state: scheduleEnabled ? 'Enabled' : 'Disabled'
+    state: 'Enabled'
     definition: loadJsonContent('../logicapp/workflow.json')
     parameters: {
       '$connections': {
@@ -88,6 +91,19 @@ resource workflow 'Microsoft.Logic/workflows@2019-05-01' = {
   tags: costCategoryTag
 }
 
+resource weeklyWorkflow 'Microsoft.Logic/workflows@2019-05-01' = {
+  name: 'logic-${project}-${environment}'
+  location: location
+  properties: {
+    state: scheduleEnabled ? 'Enabled' : 'Disabled'
+    definition: loadJsonContent('../logicapp/weekly.json')
+    parameters: {
+      runWorkflowId: { value: runWorkflow.id }
+    }
+  }
+  tags: costCategoryTag
+}
+
 // Independent of the Outlook connection: if the run itself fails (including the
 // alert email failing to send), Azure Monitor emails the alert list. Metric
 // alerts bill per rule with no data ingestion — this is not Log Analytics.
@@ -108,15 +124,18 @@ resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
   tags: costCategoryTag
 }
 
-resource runsFailedAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
-  name: 'alert-${project}-${environment}-runs-failed'
+resource runsFailedAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = [for wf in [
+  { suffix: 'runs-failed', id: runWorkflow.id, what: 'A Walrus week run failed' }
+  { suffix: 'weekly-failed', id: weeklyWorkflow.id, what: 'The Monday Walrus schedule could not start the week run' }
+]: {
+  name: 'alert-${project}-${environment}-${wf.suffix}'
   location: 'global'
   properties: {
-    description: 'A weekly Walrus Logic App run failed'
+    description: wf.what
     severity: 2
     enabled: true
     scopes: [
-      workflow.id
+      wf.id
     ]
     evaluationFrequency: 'PT15M'
     windowSize: 'PT1H'
@@ -140,6 +159,7 @@ resource runsFailedAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
     ]
   }
   tags: costCategoryTag
-}
+}]
 
-output name string = workflow.name
+output name string = weeklyWorkflow.name
+output runWorkflowName string = runWorkflow.name

@@ -17,8 +17,14 @@
  *   node scripts/migrate-dashboards.js --account sawalrusprodweb --portal-origin https://app-walrus-portal-prod.azurewebsites.net
  *   node scripts/migrate-dashboards.js ... --copy --manifest /path/manifest.json
  *   node scripts/migrate-dashboards.js ... --replace --manifest /path/manifest.json
+ *   node scripts/migrate-dashboards.js ... --copy --replace --manifest /path/manifest.json
  *
- * Needs Storage Blob Data Contributor on the account (az login / DefaultAzureCredential).
+ * With --copy and --replace together, the replace step uses only the folders that this
+ * run's copy step verified.
+ *
+ * Auth: DASHBOARD_STORAGE_KEY when it is set (the "Migrate old dashboards" GitHub Action,
+ * which reads the key as the deploy identity), else az login / DefaultAzureCredential,
+ * which needs Storage Blob Data Contributor on the account.
  */
 
 const fs = require('fs');
@@ -87,13 +93,16 @@ async function main() {
   if (origin.protocol !== 'https:' || origin.pathname !== '/') throw new Error('--portal-origin must be an HTTPS origin');
   if ((args.copy || args.replace) && !args.manifest) throw new Error('--copy and --replace need --manifest <file>');
 
-  const { BlobServiceClient } = require('@azure/storage-blob');
+  const { BlobServiceClient, StorageSharedKeyCredential } = require('@azure/storage-blob');
   const { DefaultAzureCredential } = require('@azure/identity');
-  const service = new BlobServiceClient(`https://${args.account}.blob.core.windows.net`, new DefaultAzureCredential());
+  const credential = process.env.DASHBOARD_STORAGE_KEY
+    ? new StorageSharedKeyCredential(args.account, process.env.DASHBOARD_STORAGE_KEY)
+    : new DefaultAzureCredential();
+  const service = new BlobServiceClient(`https://${args.account}.blob.core.windows.net`, credential);
   const web = service.getContainerClient('$web');
   const reports = service.getContainerClient(args.container || 'reports');
 
-  if (args.replace) {
+  const replace = async () => {
     const manifest = JSON.parse(fs.readFileSync(args.manifest, 'utf8'));
     if (manifest.account !== args.account) throw new Error(`Manifest is for ${manifest.account}, not ${args.account}`);
     const current = await listFolders(web);
@@ -113,8 +122,8 @@ async function main() {
       });
       console.log(`replaced ${entry.slug}/ -> ${target}`);
     }
-    return;
-  }
+  };
+  if (args.replace && !args.copy) return replace();
 
   const folders = await listFolders(web);
   const verified = [];
@@ -144,6 +153,7 @@ async function main() {
   if (args.copy) {
     fs.writeFileSync(args.manifest, JSON.stringify({ account: args.account, created: new Date().toISOString(), verified }, null, 2));
     console.log(`verified ${verified.length} folder(s); manifest: ${args.manifest}`);
+    if (args.replace) await replace();
   }
 }
 

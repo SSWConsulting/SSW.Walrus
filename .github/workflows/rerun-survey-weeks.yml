@@ -1,0 +1,70 @@
+name: Re-run survey weeks
+
+# Runs the Walrus pipeline for past Chewing the Fat weeks. For each date it calls the
+# logic-walrus-{env}-run Logic App, which takes the export whose name starts with that
+# date from the SharePoint folder, runs the job and deploys the dashboard to the portal.
+#
+# email off (default): always processes, sends no email and writes no done marker,
+#   so it is safe for back-filling reports or rebuilding a dashboard.
+# email on: the same as the Monday run. It emails the report and skips a week that
+#   already has its done marker (survey-results/processed/{file}.json).
+#
+# The runs queue and go one at a time. Watch them in the Logic App's run history.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: 'Fridays to run, YYYY-MM-DD, separated by commas or spaces'
+        required: true
+        type: string
+      email:
+        description: 'Email the report (as the Monday run does)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  id-token: write   # required for OIDC
+  contents: read
+
+env:
+  WALRUS_ENVIRONMENT: ${{ vars.WALRUS_ENVIRONMENT || 'staging' }}
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-walrus-staging' }}
+
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Start the week runs
+        env:
+          DATES: ${{ inputs.dates }}
+          EMAIL: ${{ inputs.email }}
+        run: |
+          set -euo pipefail
+          WORKFLOW="logic-walrus-${WALRUS_ENVIRONMENT}-run"
+          BASE="https://management.azure.com/subscriptions/${{ vars.AZURE_SUBSCRIPTION_ID }}/resourceGroups/${AZURE_RESOURCE_GROUP}/providers/Microsoft.Logic/workflows/${WORKFLOW}"
+          dates=$(tr ', ' '\n\n' <<<"$DATES" | sed '/^$/d')
+          for d in $dates; do
+            if ! [[ "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || ! date -d "$d" >/dev/null 2>&1; then
+              echo "::error::'$d' is not a YYYY-MM-DD date"; exit 1
+            fi
+          done
+          # The callback URL carries a signature that can start runs: keep it out of the log.
+          URL=$(az rest --method post --uri "$BASE/triggers/manual/listCallbackUrl?api-version=2019-05-01" --query value -o tsv)
+          echo "::add-mask::$URL"
+          for d in $dates; do
+            body=$(jq -nc --arg date "$d" --argjson email "$EMAIL" '{date: $date, email: $email}')
+            headers=$(curl -sS --fail-with-body -D - -o /dev/null -X POST -H 'Content-Type: application/json' -d "$body" "$URL")
+            run=$(grep -i '^x-ms-workflow-run-id:' <<<"$headers" | tr -d '\r' | awk '{print $2}')
+            echo "$d -> run $run (email: $EMAIL)"
+            echo "- $d: run \`$run\` (email: $EMAIL)" >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "Run history: https://portal.azure.com/#resource${BASE#https://management.azure.com}/logicApp" >> "$GITHUB_STEP_SUMMARY"

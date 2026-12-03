@@ -50,6 +50,13 @@ param resultEmailTo array
 @minLength(1)
 param alertEmailTo array
 
+@description('dev = the result goes only to resultEmailTo. prod = it also goes Bcc to allStaffEmailBcc.')
+@allowed([ 'dev', 'prod' ])
+param emailMode string = 'dev'
+
+@description('Who gets the result email in prod mode, as Bcc so a reply-all stays small')
+param allStaffEmailBcc array = []
+
 @description('Run the Logic App on its Monday schedule (false = workflow disabled)')
 param scheduleEnabled bool
 
@@ -185,6 +192,7 @@ module logicApp 'modules/logicApp.bicep' = {
     sharePointFolderPath: sharePointFolderPath
     resultEmailTo: resultEmailTo
     alertEmailTo: alertEmailTo
+    resultEmailBcc: emailMode == 'prod' ? allStaffEmailBcc : []
     scheduleEnabled: scheduleEnabled
     costCategoryTag: costCategoryTag
   }

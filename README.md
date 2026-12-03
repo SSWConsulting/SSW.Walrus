@@ -231,6 +231,7 @@ moving environments is a variable flip rather than a code change:
 | `AZURE_CLIENT_ID` | — | Deploy identity holding the federated credential |
 | `AZURE_TENANT_ID` | — | SSW tenant |
 | `WALRUS_DEPLOY_CONNECTIONS` | `true` | Set `false` once the connections are authorised, if redeploys reset them |
+| `WALRUS_EMAIL_MODE` | `dev` | `dev`: the result email goes to `resultEmailTo` only. `prod`: it also goes Bcc to `allStaffEmailBcc` (SSWAll). Run the deploy workflow after you change it |
 
 `ACR_NAME` is derived from `WALRUS_ENVIRONMENT` using the
 same naming convention as `infra/modules/*.bicep`, so they never drift.

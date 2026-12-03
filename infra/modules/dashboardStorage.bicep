@@ -1,9 +1,9 @@
-// Dashboard Storage - Azure Blob Storage with static website for hosting survey dashboards.
-// Separate from the main survey-inbox / survey-results storage account.
+// Dashboard Storage - the private `reports` container the Walrus portal serves the survey
+// dashboards from, after an SSW sign-in. Separate from the survey-inbox / survey-results account.
 //
-// Static website must be enabled post-deployment (one-off, data-plane operation):
-//   az storage blob service-properties update --account-name <name> \
-//     --static-website --index-document index.html --404-document index.html
+// The public static website ($web) holds only redirect pages at the old dashboard links,
+// written by scripts/migrate-dashboards.js. It must stay enabled (a data-plane setting the
+// deploy workflow applies) so those old links keep working.
 
 @description('Project name prefix')
 param project string
@@ -24,7 +24,7 @@ param managedIdentityPrincipalId string
 var baseName = toLower(replace('sa${project}${environment}web', '-', ''))
 var name = length(baseName) > 24 ? substring(baseName, 0, 24) : baseName
 
-// Storage Blob Data Contributor - lets the managed identity upload to $web
+// Storage Blob Data Contributor - the job uploads dashboards; the portal reads them
 var blobDataContributorRoleId = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
 
 resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
@@ -39,13 +39,22 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     accessTier: 'Hot'
     minimumTlsVersion: 'TLS1_2'
     supportsHttpsTrafficOnly: true
-    allowBlobPublicAccess: true // Required for static website public read access
+    // The static website endpoint does not need anonymous blob access.
+    allowBlobPublicAccess: false
   }
 }
 
 resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
   parent: storageAccount
   name: 'default'
+}
+
+resource reports 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: blobService
+  name: 'reports'
+  properties: {
+    publicAccess: 'None'
+  }
 }
 
 resource blobContributorRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
@@ -59,5 +68,6 @@ resource blobContributorRole 'Microsoft.Authorization/roleAssignments@2022-04-01
 }
 
 output name string = storageAccount.name
+output reportsContainer string = reports.name
 output staticWebsiteHost string = replace(replace(storageAccount.properties.primaryEndpoints.web, 'https://', ''), '/', '')
 output blobEndpoint string = storageAccount.properties.primaryEndpoints.blob

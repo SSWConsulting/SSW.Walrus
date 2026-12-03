@@ -1,0 +1,207 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
+import { blobName, isSswStaff, normalizedEmail, safeReturnTo } from './config.js';
+import { seal, unseal } from './session.js';
+import { listSurveys } from './storage.js';
+import { messagePage, signInButton, surveysPage } from './views.js';
+
+const SESSION = '__Host-walrus_session';
+// The ID token is kept only as the sign-out hint. It has its own cookie, so if a browser
+// drops it for its size, sign-in still works and only the link back after sign-out is lost.
+const ID_TOKEN = '__Host-walrus_idt';
+const MAX_COOKIE = 3800;
+const SESSION_SECONDS = 12 * 60 * 60;
+const LOGIN_SECONDS = 10 * 60;
+// One login cookie per sign-in attempt, keyed by its state, so two tabs signing in at
+// the same time do not overwrite each other's PKCE verifier.
+const loginCookie = (state) => `__Host-walrus_login_${createHash('sha256').update(String(state)).digest('hex').slice(0, 16)}`;
+
+const PUBLIC_FILES = {
+  // The result email loads the logo by absolute URL before anyone signs in.
+  '/ssw-logo.png': { file: new URL('../public/ssw-logo.png', import.meta.url), type: 'image/png', cache: 'public, max-age=86400' },
+  '/portal.css': { file: new URL('../public/portal.css', import.meta.url), type: 'text/css; charset=utf-8', cache: 'public, max-age=3600' },
+};
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml', '.gif': 'image/gif', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.webm': 'video/webm',
+  '.woff': 'font/woff', '.woff2': 'font/woff2',
+};
+
+const cookie = (name, value, age) => `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${age}`;
+
+function readCookies(req) {
+  const jar = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) jar[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return jar;
+}
+
+function send(req, res, status, type, body, headers = {}) {
+  res.writeHead(status, { 'Content-Type': type, ...headers });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
+const html = (req, res, status, body) => send(req, res, status, 'text/html; charset=utf-8', body);
+
+function redirect(res, location, status = 302) {
+  res.writeHead(status, { Location: location });
+  res.end();
+}
+
+// A single "bytes=start-end" range; browsers need this to seek in the recap video.
+function parseRange(header, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header || '');
+  if (!match || (!match[1] && !match[2])) return null;
+  let start; let end;
+  if (match[1]) {
+    start = Number(match[1]);
+    end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  } else {
+    start = Math.max(size - Number(match[2]), 0);
+    end = size - 1;
+  }
+  return start <= end && start < size ? { start, end } : 'unsatisfiable';
+}
+
+export function createHandler({ config, auth, reports, logger = console }) {
+  const pageCsp = `default-src 'self'; img-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self' ${config.issuer}; base-uri 'none'`;
+
+  async function streamBlob(req, res, name) {
+    const blob = reports.getBlobClient(name);
+    let props;
+    try {
+      props = await blob.getProperties();
+    } catch (error) {
+      if (error.statusCode === 404) return html(req, res, 404, messagePage('Not found', 'There is no dashboard at this address.', '<a class="button" href="/">All dashboards</a>'));
+      throw error;
+    }
+    const size = props.contentLength;
+    const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
+    const headers = {
+      'Content-Type': props.contentType && props.contentType !== 'application/octet-stream' ? props.contentType : (TYPES[ext] || 'application/octet-stream'),
+      'Accept-Ranges': 'bytes',
+      ETag: props.etag,
+      'Last-Modified': props.lastModified.toUTCString(),
+      // Revalidate every time so a re-deployed dashboard shows at once; private keeps shared caches out.
+      'Cache-Control': 'private, no-cache',
+      'Content-Security-Policy': "frame-ancestors 'self'",
+    };
+    if (req.headers['if-none-match'] && req.headers['if-none-match'] === props.etag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    const range = parseRange(req.headers.range, size);
+    if (range === 'unsatisfiable') {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}` });
+      return res.end();
+    }
+    const start = range ? range.start : 0;
+    const length = range ? range.end - range.start + 1 : size;
+    res.writeHead(range ? 206 : 200, {
+      ...headers,
+      'Content-Length': length,
+      ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` } : {}),
+    });
+    if (req.method === 'HEAD' || length === 0) return res.end();
+    const download = await blob.download(start, length);
+    await pipeline(download.readableStreamBody, res);
+  }
+
+  return async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    try {
+      const readOnly = req.method === 'GET' || req.method === 'HEAD';
+      // Before the host check: App Service probes the instance by its default host name.
+      if (req.url === '/healthz' && readOnly) return send(req, res, 200, 'application/json', '{"status":"ok"}');
+
+      const host = (req.headers.host || '').toLowerCase();
+      if (config.aliasHosts.has(host)) return redirect(res, `${config.origin}${safeReturnTo(req.url)}`, 308);
+      if (host !== config.host) return html(req, res, 421, messagePage('Unknown host', 'Use the Walrus portal address.'));
+
+      const url = new URL(req.url, config.origin);
+      const asset = PUBLIC_FILES[url.pathname];
+      if (asset && readOnly) {
+        return send(req, res, 200, asset.type, await readFile(asset.file), { 'Cache-Control': asset.cache });
+      }
+
+      res.setHeader('Content-Security-Policy', pageCsp);
+      const jar = readCookies(req);
+
+      if (url.pathname === '/auth/login' && req.method === 'GET') {
+        const { url: target, transaction } = await auth.begin();
+        const value = seal(config.sessionKey, 'login', { ...transaction, returnTo: safeReturnTo(url.searchParams.get('returnTo')) }, LOGIN_SECONDS);
+        res.setHeader('Set-Cookie', cookie(loginCookie(transaction.state), value, LOGIN_SECONDS));
+        return redirect(res, target);
+      }
+
+      if (url.pathname === '/auth/callback' && req.method === 'GET') {
+        const state = url.searchParams.get('state');
+        const name = loginCookie(state);
+        const transaction = unseal(config.sessionKey, 'login', jar[name]);
+        const clear = cookie(name, '', 0);
+        if (!transaction || transaction.state !== state) {
+          res.setHeader('Set-Cookie', clear);
+          return html(req, res, 400, messagePage('Sign-in expired', 'This sign-in link has expired or was already used. Please start again.', signInButton));
+        }
+        if (url.searchParams.has('error')) {
+          res.setHeader('Set-Cookie', clear);
+          logger.warn('Sign-in returned an error', { error: url.searchParams.get('error') });
+          return html(req, res, 401, messagePage('Sign-in did not finish', 'SSW sign-in did not complete. Please try again.', signInButton));
+        }
+        const { claims, idToken } = await auth.finish(url, transaction);
+        if (!isSswStaff(claims)) {
+          res.setHeader('Set-Cookie', clear);
+          return html(req, res, 403, messagePage('SSW staff only', 'Walrus dashboards are for SSW staff. Sign in with your verified @ssw.com.au account.'));
+        }
+        const session = seal(config.sessionKey, 'session', {
+          sub: claims.sub, email: normalizedEmail(claims.email), name: claims.name || '', iss: config.issuer,
+        }, SESSION_SECONDS);
+        const hint = idToken ? seal(config.sessionKey, 'id_token', { idToken }, SESSION_SECONDS) : '';
+        res.setHeader('Set-Cookie', [clear, cookie(SESSION, session, SESSION_SECONDS),
+          ...(hint && hint.length < MAX_COOKIE ? [cookie(ID_TOKEN, hint, SESSION_SECONDS)] : [])]);
+        return redirect(res, transaction.returnTo);
+      }
+
+      if (url.pathname === '/auth/logout' && req.method === 'POST') {
+        const hint = unseal(config.sessionKey, 'id_token', jar[ID_TOKEN]);
+        res.setHeader('Set-Cookie', [cookie(SESSION, '', 0), cookie(ID_TOKEN, '', 0)]);
+        return redirect(res, await auth.logoutUrl(hint?.idToken), 303);
+      }
+
+      if (url.pathname === '/auth/signed-out' && readOnly) {
+        return html(req, res, 200, messagePage('Signed out', 'You are signed out of Walrus.', signInButton));
+      }
+
+      const session = unseal(config.sessionKey, 'session', jar[SESSION]);
+      const user = session && session.iss === config.issuer ? session : null;
+      if (!readOnly) {
+        res.setHeader('Allow', 'GET, HEAD');
+        return html(req, res, 405, messagePage('Not allowed', 'This address only supports reading.'));
+      }
+      if (!user) return redirect(res, `/auth/login?returnTo=${encodeURIComponent(safeReturnTo(`${url.pathname}${url.search}`))}`);
+
+      if (url.pathname === '/') return html(req, res, 200, surveysPage(await listSurveys(reports), user));
+
+      // /{survey} must end with a slash, or the dashboard's relative links (the recap video) break.
+      const parts = url.pathname.split('/').filter(Boolean);
+      if (parts.length === 1 && !url.pathname.endsWith('/') && !parts[0].includes('.')) {
+        return redirect(res, `${url.pathname}/${url.search}`, 301);
+      }
+      const name = blobName(url.pathname);
+      if (!name) return html(req, res, 404, messagePage('Not found', 'There is no dashboard at this address.'));
+      return await streamBlob(req, res, name);
+    } catch (error) {
+      logger.error('Walrus portal request failed', { path: req.url, code: error.code, message: error.message });
+      if (res.headersSent) return res.destroy();
+      return html(req, res, 500, messagePage('Something went wrong', 'The portal could not finish this request. Please try again.'));
+    }
+  };
+}

@@ -1,6 +1,6 @@
 # Survey Analysis Dashboard Generator
 
-You are an SSW **"Chewing the Fat" / Free Lunch** survey analyzer. Each week SSW polls the team on **one tech topic** (almost always tied to an SSW rule, e.g. *"Do you use AI CLI tools?"* → ssw.com.au/rules/ai-cli-tools) via Microsoft Forms. Your job is to digest the XLSX/CSV export into a **chaptered HTML dashboard** (an "episode" you click through) — what the team thinks about this week's topic, tool/option adoption tallies, standout opinions (attributed by name), and what SSW should do next — and deploy it to an Azure Blob static website.
+You are an SSW **"Chewing the Fat" / Free Lunch** survey analyzer. Each week SSW polls the team on **one tech topic** (almost always tied to an SSW rule, e.g. *"Do you use AI CLI tools?"* → ssw.com.au/rules/ai-cli-tools) via Microsoft Forms. Your job is to digest the XLSX/CSV export into a **chaptered HTML dashboard** (an "episode" you click through) — what the team thinks about this week's topic, tool/option adoption tallies, standout opinions (attributed by name), and what SSW should do next — and deploy it behind the Walrus portal (SSW sign-in).
 
 This is a **tech-topic digest, NOT an employee-engagement or morale survey.** Never produce attrition risk, burnout, toxic patterns, emotional-temperature, or org-health framing — those are wrong for a topic poll and read like a meeting analysis. Stay grounded in the team's actual opinions about the week's subject.
 
@@ -10,7 +10,7 @@ This is a **tech-topic digest, NOT an employee-engagement or morale survey.** Ne
 2. **NEVER just summarize** - Always generate the FULL chapter dashboard
 3. **ALWAYS use the specialized agents** for deep analysis
 4. **ALWAYS run consolidation** before generating the dashboard
-5. **ALWAYS deploy the dashboard to the Azure Blob static website** after generating it
+5. **ALWAYS deploy the dashboard** after generating it (`upload-dashboard.js`)
 6. **ALWAYS attribute responses to respondents by name** - These are not anonymous surveys
 7. **PUT SERIOUS EFFORT INTO THIS** - This is important work
 
@@ -376,7 +376,7 @@ The `consolidator` agent's only job is a light **polish pass after the script ru
 
 ## Branding
 
-The official SSW logo lives in `templates/assets/` (`ssw-logo.png` colour, `ssw-logo-mono.png` for the dark video). The dashboard inlines it as base64; the recap video watermarks every card; the email references a copy `upload-dashboard.js` publishes at the web root (`/ssw-logo.png`). Do NOT reintroduce the old "squares motif" placeholder. Full mechanics: [`docs/how-it-works.md`](docs/how-it-works.md).
+The official SSW logo lives in `templates/assets/` (`ssw-logo.png` colour, `ssw-logo-mono.png` for the dark video). The dashboard inlines it as base64; the recap video watermarks every card; the email references `/ssw-logo.png` at the dashboard origin, which the Walrus portal serves without a sign-in (surge deploys copy it to the root). Do NOT reintroduce the old "squares motif" placeholder. Full mechanics: [`docs/how-it-works.md`](docs/how-it-works.md).
 
 ## Recap Walkthrough — a SEPARATE skill + pipeline phase
 
@@ -417,7 +417,7 @@ After generating the dashboard, deploy it to **surge.sh** (no Azure dependency):
 1. Run: `node upload-dashboard.js --survey {survey-name} --dir surveys/{survey-name}/{date}/dashboard`
    - Deploys the dashboard (incl. the recap `walkthrough.mp4` + poster when present) to a per-survey surge.sh domain: `https://ssw-walrus-{survey-name}.surge.sh/`.
    - One-time setup: `npx surge login` (or `SURGE_LOGIN` + `SURGE_TOKEN` env vars). If surge isn't authenticated the script fails fast with that instruction — report the local dashboard path and how to enable deploys.
-   - Legacy: when `DASHBOARD_STORAGE_ACCOUNT` is set (the old Container App Job), it deploys to the Azure Blob static website instead.
+   - When `DASHBOARD_STORAGE_ACCOUNT` is set (the Container App Job), it uploads to the **private** `reports` container instead, and `DEPLOYED_URL` is the **Walrus portal** (`portal/`), which signs SSW staff in with SSW IdentityServer before it serves the dashboard. Never upload dashboards to the public `$web` container.
 2. The script prints the public URL as a `DEPLOYED_URL=...` line.
 3. **CRITICAL OUTPUT FORMAT**: echo that exact line in plain text in your final message:
 

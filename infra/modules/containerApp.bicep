@@ -31,10 +31,13 @@ param claudeModel string
 @description('Main storage account name (survey-inbox / survey-results)')
 param storageAccountName string
 
-@description('Dashboard storage account name (static website hosting)')
+@description('Dashboard storage account name (holds the private reports container)')
 param dashboardStorageAccountName string
 
-@description('Dashboard static website host, e.g. sawalrusstagingweb.z8.web.core.windows.net')
+@description('Private container the dashboards are uploaded to')
+param dashboardContainer string
+
+@description('Walrus portal host the dashboard links point at, e.g. app-walrus-portal-staging.azurewebsites.net')
 param dashboardBaseUrl string
 
 @description('ElevenLabs voice ID for the recap walkthrough (empty ⇒ recorder default)')
@@ -124,6 +127,10 @@ resource containerAppJob 'Microsoft.App/jobs@2023-11-02-preview' = {
             {
               name: 'DASHBOARD_STORAGE_ACCOUNT'
               value: dashboardStorageAccountName
+            }
+            {
+              name: 'DASHBOARD_CONTAINER'
+              value: dashboardContainer
             }
             {
               name: 'DASHBOARD_BASE_URL'

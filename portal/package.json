@@ -1,0 +1,19 @@
+{
+  "name": "ssw-walrus-portal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Signs SSW staff in with SSW IdentityServer and serves the Walrus survey dashboards from private Blob storage",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@azure/identity": "^4.14.1",
+    "@azure/storage-blob": "^12.34.0",
+    "openid-client": "^6.9.1"
+  }
+}

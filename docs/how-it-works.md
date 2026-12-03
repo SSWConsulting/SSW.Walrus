@@ -22,13 +22,15 @@ Mon 8am AEST ─ Logic App ─▶ survey-inbox (blob) ─▶ starts the Containe
    │          (only when recapEnabled + an ElevenLabs key)                  │
    └──────────────────────────┬───────────────────────────────────────────┘
                               │
-        $web static site (dashboard + recap video)  +  survey-results/{run}.json
+        private `reports` container (dashboard + recap video)  +  survey-results/{run}.json
+                              │
+        Walrus portal (App Service, SSW sign-in) serves the dashboards
                               │
                  Logic App (same run) ─▶ email (branded HTML, dashboard link)
 ```
 
 `processor.js` is the orchestrator. It downloads the inbox blob, runs the two Claude
-Code skill phases, deploys to the `$web` static-website container, and writes the
+Code skill phases, deploys to the private `reports` container, and writes the
 result JSON (`survey-results/{RESULT_BLOB}`) that the Logic App reads back and emails.
 
 ---
@@ -51,8 +53,9 @@ result JSON (`survey-results/{RESULT_BLOB}`) that the Logic App reads back and e
    `templates/survey-dashboard.html` from `consolidated.json`. Never hand-edit the
    generated `index.html`; fix the data or the script and re-run.
 5. **Deploy** — `node upload-dashboard.js --survey {name} --dir …/dashboard` uploads the
-   dashboard to the `$web` container under a per-survey prefix and prints
-   `DEPLOYED_URL=…`, which `processor.js` parses.
+   dashboard to the private `reports` container under a per-survey prefix and prints
+   `DEPLOYED_URL=https://{portal}/{survey}/`, which `processor.js` parses. See
+   [The Walrus portal](#the-walrus-portal-ssw-sign-in).
 
 ## Phase 2 — `/record-walkthrough` (best-effort)
 
@@ -164,9 +167,9 @@ the dashboard:
 | `ssw-logo.png` (colour) | Dashboard header/footer (base64), email (hosted URL) |
 | `ssw-logo-mono.png` (black) | Recap video watermark (inverted to white on dark cards) |
 
-The **email** can't use a data URI (Outlook strips them), so `upload-dashboard.js`
-publishes `ssw-logo.png` to the web root (`/ssw-logo.png`) on every deploy and
-`processor.js` references it by absolute URL derived from the dashboard origin.
+The **email** can't use a data URI (Outlook strips them), so `processor.js` references
+`/ssw-logo.png` by absolute URL at the dashboard origin. The Walrus portal serves that one
+file without a sign-in (`portal/public/ssw-logo.png`); surge deploys copy it to the root.
 
 **Profile photos** come from the public
 [`SSWConsulting/SSW.People.Profiles`](https://github.com/SSWConsulting/SSW.People.Profiles)
@@ -201,3 +204,68 @@ To restyle the email, edit `templates/email.html` (keep it table-based + inline 
 Outlook ignores `<style>` blocks, flexbox, grid). To change what data goes in, edit
 `buildEmail()`. Either way, redeploy — no Logic App change unless you rename a field it reads
 (`dashboardUrl`, `topic`, `emailHtml`, `error`).
+
+---
+
+## The Walrus portal (SSW sign-in)
+
+Dashboards name every respondent, so they are not public. The Container App Job uploads
+them to the **private** `reports` container. The Walrus portal (`portal/`, an App Service
+web app) signs SSW staff in and streams the files from that container. It follows the
+SSW.Tiger portal's sign-in rules, but has no user store.
+
+- **Sign-in:** SSW IdentityServer (`identity.ssw.com.au`), Authorization Code + PKCE S256,
+  public client `ssw-walrus-portal`, scopes `openid profile email`. No API scope, so
+  IdentityServer makes no `Register` / `MyRoles` calls to the portal.
+- **Who gets in:** a signed `email_verified=true` claim AND an `@ssw.com.au` email, the
+  same rule as SSW.Tiger. The IdentityServer client allows every provider (Apple, Google,
+  GitHub, Microsoft for any account), so this check is the only gate. Known gap, accepted
+  as on Tiger: IdentityServer confirms an email once, so a leaver who added a Google or
+  GitHub sign-in with their `@ssw.com.au` address keeps access after their SSW account is
+  disabled.
+- **Session:** an AES-256-GCM encrypted, `HttpOnly`, `Secure`, `SameSite=Lax` cookie that
+  lasts 12 hours. There is no session store. The key is the `portal-session-key` Key Vault
+  secret. Rotate it to sign everyone out.
+- **Sign-out:** clears the cookies and sends the user to IdentityServer's end-session
+  endpoint with an `id_token_hint` (kept in its own encrypted cookie, used for nothing
+  else). IdentityServer then shows a "return to SSW Walrus" link; it does not redirect
+  by itself.
+- **Public without sign-in:** `/healthz`, `/portal.css` and `/ssw-logo.png` (the result
+  email loads the logo).
+- **Routes:** `/` lists the surveys (newest first, titles from blob metadata that
+  `upload-dashboard.js` sets). `/{survey}/…` streams the dashboard files, with range
+  requests for the recap video.
+
+### One-off setup per environment
+
+1. Create the cookie key (before the first deploy, or the portal does not start):
+   ```bash
+   az keyvault secret set --vault-name kv-walrus-<env> --name portal-session-key \
+     --value "$(openssl rand -base64 32)"
+   ```
+2. Register the `ssw-walrus-portal` client in SSW.IdentityServer (`appsettings.json`
+   `Clients.SSWWalrusPortalClient` + `Applications.SSWWalrusPortal`, and the per-environment
+   redirect URIs in `.github/.env.*`). Redirect URI `{origin}/auth/callback`, post-logout
+   URI `{origin}/auth/signed-out`. The `Applications` entry is required: without it a
+   first-time user fails at sign-in.
+3. Move the old public dashboards (see below).
+
+The portal origin defaults to `https://app-walrus-portal-<env>.azurewebsites.net`. For a
+custom domain, set `portalOrigin` in the bicepparam, bind the domain to the web app, and
+add the new origin to the IdentityServer client. The azurewebsites.net name then
+redirects to the custom domain.
+
+### Moving the old public dashboards
+
+`scripts/migrate-dashboards.js` moves the dashboards that were published to `$web` before
+the portal existed. Each step changes nothing without its flag:
+
+```bash
+node scripts/migrate-dashboards.js --account sawalrus<env>web --portal-origin https://<portal>            # plan
+node scripts/migrate-dashboards.js ... --copy    --manifest manifest.json   # copy + verify into reports
+node scripts/migrate-dashboards.js ... --replace --manifest manifest.json   # delete public copies, leave redirects
+```
+
+`--replace` leaves one `{survey}/index.html` in `$web` that redirects to the portal, so
+links in old emails still work after a sign-in. That is why the deploy workflow keeps the
+static website enabled.

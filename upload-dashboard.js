@@ -7,9 +7,10 @@
  * One-time setup: `npx surge login` (or set SURGE_LOGIN + SURGE_TOKEN).
  * Each survey gets its own domain: https://ssw-walrus-<survey>.surge.sh
  *
- * Azure Blob static website is used ONLY when DASHBOARD_STORAGE_ACCOUNT is
- * set (the legacy Container App Job pipeline). Prints the DEPLOYED_URL line
- * that processor.js / the skills parse either way.
+ * When DASHBOARD_STORAGE_ACCOUNT is set (the Container App Job pipeline), the
+ * dashboard goes to a PRIVATE Blob container instead, and the URL printed is the
+ * Walrus portal (portal/), which signs SSW staff in before it serves the files.
+ * Prints the DEPLOYED_URL line that processor.js / the skills parse either way.
  *
  * Usage:
  *   node upload-dashboard.js --survey <name> --dir <dashboard-dir>
@@ -122,11 +123,26 @@ function deploySurge(prefix, dir) {
   console.log(`DEPLOYED_URL=https://${domain}/`);
 }
 
+// The portal lists surveys by this metadata, so it never has to read a dashboard body.
+// Blob metadata must be ASCII, so the title is URI-encoded.
+function dashboardTitle(file) {
+  const match = /<title>([^<]*)<\/title>/i.exec(fs.readFileSync(file, 'utf8'));
+  const title = match ? match[1].replace(/\s+/g, ' ').trim() : '';
+  return title ? encodeURIComponent(title).slice(0, 1024) : '';
+}
+
 async function deployAzure(prefix, dir) {
   const { BlobServiceClient } = require('@azure/storage-blob');
   const { DefaultAzureCredential } = require('@azure/identity');
   const account = process.env.DASHBOARD_STORAGE_ACCOUNT;
   const baseUrl = process.env.DASHBOARD_BASE_URL;
+  const containerName = process.env.DASHBOARD_CONTAINER || 'reports';
+  if (containerName === '$web') {
+    throw new Error('DASHBOARD_CONTAINER must be the private portal container, not the public $web');
+  }
+  if (!baseUrl) {
+    throw new Error('DASHBOARD_BASE_URL (the Walrus portal host) is required for Azure deploys');
+  }
 
   const credential = new DefaultAzureCredential({
     managedIdentityClientId: process.env.AZURE_CLIENT_ID,
@@ -135,7 +151,7 @@ async function deployAzure(prefix, dir) {
     `https://${account}.blob.${process.env.STORAGE_SUFFIX || 'core.windows.net'}`,
     credential
   );
-  const container = blobService.getContainerClient('$web');
+  const container = blobService.getContainerClient(containerName);
 
   const files = walk(dir);
   if (files.length === 0) {
@@ -146,26 +162,16 @@ async function deployAzure(prefix, dir) {
     const rel = path.relative(dir, file).split(path.sep).join('/');
     const blobName = `${prefix}/${rel}`;
     const contentType = CONTENT_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    const blockBlob = container.getBlockBlobClient(blobName);
-    await blockBlob.uploadFile(file, {
+    const title = rel === 'index.html' ? dashboardTitle(file) : '';
+    await container.getBlockBlobClient(blobName).uploadFile(file, {
       blobHTTPHeaders: { blobContentType: contentType },
+      ...(title ? { metadata: { title } } : {}),
     });
     console.error(`[upload-dashboard] uploaded ${blobName} (${contentType})`);
   }
 
-  // Publish the shared SSW logo once at the web root (/ssw-logo.png) so the
-  // result email — which can't inline data URIs (Outlook strips them) — can
-  // reference it by absolute URL. Idempotent: re-uploaded (cheaply) each run.
-  const logoSrc = path.join(__dirname, 'templates', 'assets', 'ssw-logo.png');
-  if (fs.existsSync(logoSrc)) {
-    await container.getBlockBlobClient('ssw-logo.png').uploadFile(logoSrc, {
-      blobHTTPHeaders: { blobContentType: 'image/png' },
-    });
-    console.error('[upload-dashboard] uploaded ssw-logo.png (shared web-root asset)');
-  }
-
-  // Resolve the public host: prefer the Bicep-provided host, else derive it.
-  const host = baseUrl || `${account}.z8.web.${process.env.STORAGE_SUFFIX || 'core.windows.net'}`;
+  // The portal serves the SSW logo publicly at /ssw-logo.png for the result email.
+  const host = baseUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '');
   const url = `https://${host}/${prefix}/`;
 
   // The line processor.js greps for. Must be on its own line, no decoration.

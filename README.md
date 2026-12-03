@@ -181,6 +181,7 @@ After deployment, populate these in `kv-walrus-{env}`:
 |---|---|
 | `anthropic-oauth-token` | Claude Code OAuth token |
 | `elevenlabs-api-key` | ElevenLabs TTS key (optional — the recap also needs `recapEnabled = true`) |
+| `portal-session-key` | 32 random bytes, base64 (`openssl rand -base64 32`). Encrypts the Walrus portal sign-in cookie. Required, or the portal does not start |
 
 ## Infrastructure Deployment
 
@@ -205,19 +206,17 @@ az deployment group create \
 ### Post-Deployment
 
 1. Populate Key Vault secrets (see table above).
-2. Enable static website hosting on the dashboard storage account (one-off, data-plane):
-   ```bash
-   az storage blob service-properties update \
-     --account-name sawalrusstagingweb \
-     --static-website --index-document index.html --404-document index.html
-   ```
+2. Register the `ssw-walrus-portal` client in SSW IdentityServer and move the old public
+   dashboards — see [The Walrus portal](docs/how-it-works.md#the-walrus-portal-ssw-sign-in).
+   (The deploy workflow enables the static website, which now holds only redirects at the
+   old dashboard links.)
 3. Authorise the SharePoint and Outlook connections (once) — see
    [`docs/logic-app-setup.md`](docs/logic-app-setup.md).
 
 ## GitHub Actions
 
 The `azure-deploy.yml` workflow builds the image server-side with `az acr build`
-(keyless, via GitHub OIDC) and deploys the Bicep (job + Logic App) on pushes to
+(keyless, via GitHub OIDC) and deploys the Bicep (job + Logic App + Walrus portal) and the portal code on pushes to
 `main`.
 
 Which subscription it deploys into is driven entirely by repo variables, so
@@ -248,8 +247,9 @@ same naming convention as `infra/modules/*.bicep`, so they never drift.
 | `RESULT_BLOB` | Logic App (per run) | Where to write the result JSON in `survey-results` |
 | `STORAGE_ACCOUNT` | Bicep | Main storage account (inbox/results) |
 | `WALRUS_RECAP_ENABLED` | Bicep (`recapEnabled`) | `true` records the recap video (also needs the ElevenLabs key) |
-| `DASHBOARD_STORAGE_ACCOUNT` | Bicep | Static website storage account for dashboards |
-| `DASHBOARD_BASE_URL` | Bicep | Static website host used to build the public dashboard URL |
+| `DASHBOARD_STORAGE_ACCOUNT` | Bicep | Storage account that holds the private `reports` container |
+| `DASHBOARD_CONTAINER` | Bicep | Private container the dashboards go to (`reports`) |
+| `DASHBOARD_BASE_URL` | Bicep | Walrus portal host used to build the dashboard URL |
 | `KEY_VAULT_URL` | Bicep | Key Vault URL (for the Claude OAuth token) |
 | `CLAUDE_MODEL` | Bicep | Claude model (default: claude-opus-5-5) |
 | `AZURE_CLIENT_ID` | Bicep | Managed identity client ID |

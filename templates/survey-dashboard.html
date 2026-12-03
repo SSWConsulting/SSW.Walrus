@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{SURVEY_NAME}} - Survey Dashboard ({{DATE}})</title>
+    <link rel="icon" type="image/svg+xml" href="{{WALRUS_LOGO}}" />
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -507,8 +508,12 @@
 
         <!-- DS Sidebar navigation -->
         <aside class="ds-sidebar no-print">
-            <div class="flex items-center px-2 mb-7">
-                <img src="{{SSW_LOGO}}" alt="SSW" class="h-7 w-auto" />
+            <div class="flex items-center gap-3 px-2 mb-7">
+                <img src="{{WALRUS_LOGO}}" alt="" class="h-10 w-10 flex-shrink-0" />
+                <div class="min-w-0">
+                    <p class="font-bold text-lg text-ssw-charcoal leading-none" style="letter-spacing:-0.02em;">Walrus</p>
+                    <p class="text-xs text-ssw-gray-500 mt-1">Survey Intelligence</p>
+                </div>
             </div>
             <p class="px-3 mb-2 text-[0.7rem] font-semibold uppercase tracking-wider text-ssw-gray-400">Chapters</p>
             <nav class="flex flex-col gap-1">
@@ -523,9 +528,13 @@
         <div class="min-w-0">
             <!-- Top bar -->
             <header class="ds-topbar">
-                <div class="min-w-0">
-                    <h1 class="text-lg md:text-2xl text-ssw-charcoal truncate"><span class="font-bold">{{SURVEY_NAME}}</span></h1>
-                    <p class="text-ssw-gray-500 text-sm font-medium">Survey Analysis Dashboard &middot; {{RESPONSE_COUNT}} responses &middot; {{COMPLETION_RATE}}% completion</p>
+                <div class="flex items-center gap-3 min-w-0">
+                    <!-- The sidebar (and its Walrus brand) is hidden below lg -->
+                    <img src="{{WALRUS_LOGO}}" alt="Walrus" class="h-9 w-9 flex-shrink-0 lg:hidden" />
+                    <div class="min-w-0">
+                        <h1 class="text-lg md:text-2xl text-ssw-charcoal truncate"><span class="font-bold">{{SURVEY_NAME}}</span></h1>
+                        <p class="text-ssw-gray-500 text-sm font-medium">Survey Analysis Dashboard &middot; {{RESPONSE_COUNT}} responses &middot; {{COMPLETION_RATE}}% completion</p>
+                    </div>
                 </div>
                 <div class="text-right flex-shrink-0">
                     <p class="text-base md:text-lg font-bold text-ssw-red">{{DATE}}</p>
@@ -626,7 +635,7 @@
             <div class="flex items-center justify-center gap-2 mb-2">
                 <!-- Official SSW logo (inlined as a data URI by build-dashboard.py) -->
                 <img src="{{SSW_LOGO}}" alt="SSW" class="h-5 w-auto" />
-                <span class="text-ssw-gray-400">Survey Analysis Dashboard</span>
+                <span class="text-ssw-gray-400">Walrus &middot; Survey Analysis Dashboard</span>
             </div>
             <p class="text-ssw-gray-400">{{GENERATED_AT}}</p>
         </footer>

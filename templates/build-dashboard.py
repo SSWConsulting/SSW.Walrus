@@ -27,11 +27,12 @@ import sys
 
 
 def logo_data_uri(name="ssw-logo.png"):
-    """Inline the official SSW logo as a base64 data URI (self-contained HTML)."""
+    """Inline a logo from templates/assets as a base64 data URI (self-contained HTML)."""
     p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", name)
+    mime = "image/svg+xml" if name.endswith(".svg") else "image/png"
     try:
         with open(p, "rb") as f:
-            return "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
+            return f"data:{mime};base64," + base64.b64encode(f.read()).decode("ascii")
     except OSError:
         return ""
 
@@ -1310,6 +1311,7 @@ def main():
         "{{CHAPTER_TABS}}": render_chapter_tabs(present, extras),
         "{{CHAPTER_SECTIONS}}": "".join(_chapter_section(cid, present, bodies[cid]()) for cid in present),
         "{{SSW_LOGO}}": logo_data_uri(),
+        "{{WALRUS_LOGO}}": logo_data_uri("walrus-logo.svg"),
         "{{SURVEY_NAME}}": esc(meta.get("surveyName") or meta.get("topic") or "Survey"),
         "{{DATE}}": esc(meta.get("dateRange") or ""),
         "{{RESPONSE_COUNT}}": esc(meta.get("responseCount") or 0),

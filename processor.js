@@ -93,7 +93,7 @@ async function main() {
 
     // 2. Run Claude Code: analysis + consolidation + dashboard (phase 1)
     console.log('[processor] Running Claude Code /process-survey...');
-    const model = CLAUDE_MODEL || 'claude-opus-4-8';
+    const model = CLAUDE_MODEL || 'claude-opus-5-5';
     let dashboardUrl = null;
     const phaseErrors = [];
     try {

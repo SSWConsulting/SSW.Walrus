@@ -115,3 +115,21 @@ test('test_local_survey_file_has_no_spaces_and_lowercase_ext', () => {
   assert.equal(localSurveyFile('Free Lunch – AI CLI (1-41).XLSX'), 'free-lunch-ai-cli-1-41.xlsx');
   assert.equal(localSurveyFile('survey.csv'), 'survey.csv');
 });
+
+test('test_claude_login_error_when_no_token', () => {
+  const { claudeLoginError } = require('../processor-lib');
+  assert.equal(claudeLoginError({ CLAUDE_CODE_OAUTH_TOKEN: 'x' }, 'ignored'), null);
+  assert.equal(claudeLoginError({ ANTHROPIC_API_KEY: 'x' }, null), null);
+  assert.match(claudeLoginError({}, 'ForbiddenByRbac'), /anthropic-oauth-token.*ForbiddenByRbac/);
+  assert.match(claudeLoginError({}, null), /secret is empty/);
+});
+
+test('test_no_dashboard_error_names_each_phase', () => {
+  const { noDashboardError } = require('../processor-lib');
+  const msg = noDashboardError([
+    { phase: 'Phase 1', error: 'Claude Code exited with code 1. Claude: Invalid API key' },
+    { phase: 'Phase 2', error: 'Claude Code exited with code 1.\n Claude: Invalid API key' },
+  ]);
+  assert.match(msg, /^No dashboard was deployed\. Phase 1: .*Invalid API key \| Phase 2: .*Invalid API key$/);
+  assert.match(noDashboardError([]), /without printing a DEPLOYED_URL line/);
+});

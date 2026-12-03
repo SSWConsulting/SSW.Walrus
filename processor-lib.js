@@ -101,6 +101,23 @@ function buildResultPayload({ notificationType, surveyName, fileName, dashboardU
   };
 }
 
+// Claude Code reads CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY. Without either, every
+// phase fails within seconds, so the run should stop and say why instead of trying.
+function claudeLoginError(env, secretError) {
+  if (env.CLAUDE_CODE_OAUTH_TOKEN || env.ANTHROPIC_API_KEY) return null;
+  const why = secretError ? `: ${secretError}` : ' (the secret is empty)';
+  return `Claude Code has no login. Could not read Key Vault secret "anthropic-oauth-token"${why}`;
+}
+
+// The alert email shows this, so it names each phase's own failure.
+function noDashboardError(phaseErrors) {
+  const parts = phaseErrors
+    .filter((p) => p.error)
+    .map((p) => `${p.phase}: ${String(p.error).replace(/\s+/g, ' ').trim().slice(0, 600)}`);
+  const detail = parts.length ? parts.join(' | ') : 'Claude finished without printing a DEPLOYED_URL line';
+  return `No dashboard was deployed. ${detail}`;
+}
+
 const RESULTS_CONTAINER = 'survey-results';
 
 // Upload the run's result JSON; `containerClient` is the survey-results ContainerClient.
@@ -138,5 +155,7 @@ module.exports = {
   safeSlug,
   localSurveyFile,
   extractDeployedUrl,
+  claudeLoginError,
+  noDashboardError,
   RESULTS_CONTAINER,
 };

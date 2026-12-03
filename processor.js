@@ -24,6 +24,8 @@ const {
   safeSlug,
   localSurveyFile,
   extractDeployedUrl,
+  claudeLoginError,
+  noDashboardError,
   RESULTS_CONTAINER,
 } = require('./processor-lib');
 
@@ -67,8 +69,11 @@ async function main() {
   console.log(`[processor] Inbox blob: ${INBOX_CONTAINER}/${INBOX_BLOB}`);
 
   // Load the Claude auth token from Key Vault (via managed identity)
+  let secretError = null;
   if (KEY_VAULT_URL) {
-    await loadSecrets(KEY_VAULT_URL);
+    secretError = await loadSecrets(KEY_VAULT_URL);
+  } else {
+    secretError = 'KEY_VAULT_URL is not set';
   }
 
   const credential = new DefaultAzureCredential({
@@ -78,6 +83,9 @@ async function main() {
     .getContainerClient(RESULTS_CONTAINER);
 
   try {
+    const loginError = claudeLoginError(process.env, secretError);
+    if (loginError) throw new Error(loginError);
+
     // 1. Download the survey file from the inbox blob container
     console.log('[processor] Downloading survey file from blob inbox...');
     const localPath = await downloadInbox(STORAGE_ACCOUNT, credential, INBOX_BLOB, localSurveyFile(fileName));
@@ -87,6 +95,7 @@ async function main() {
     console.log('[processor] Running Claude Code /process-survey...');
     const model = CLAUDE_MODEL || 'claude-opus-4-8';
     let dashboardUrl = null;
+    const phaseErrors = [];
     try {
       // Cap phase 1 below the Container App Job replicaTimeout so that if it
       // hangs we regain control and can still run the dashboard phase, rather
@@ -94,6 +103,7 @@ async function main() {
       const phase1 = await runClaude(`/process-survey ${localPath}`, model, PHASE1_TIMEOUT_MS);
       dashboardUrl = extractDeployedUrl(phase1);
     } catch (err) {
+      phaseErrors.push({ phase: 'Phase 1', error: err.message });
       console.warn(`[processor] Phase 1 ended early (${err.message}) — proceeding to dashboard phase.`);
     }
 
@@ -107,15 +117,13 @@ async function main() {
         const phase2 = await runClaude(dashboardPhasePrompt(surveyName), model, PHASE2_TIMEOUT_MS);
         dashboardUrl = extractDeployedUrl(phase2);
       } catch (err) {
+        phaseErrors.push({ phase: 'Phase 2', error: err.message });
         console.warn(`[processor] Phase 2 ended early (${err.message}).`);
       }
     }
 
-    if (dashboardUrl) {
-      console.log(`[processor] Dashboard deployed: ${dashboardUrl}`);
-    } else {
-      console.warn('[processor] Warning: Could not extract DEPLOYED_URL after both phases');
-    }
+    if (!dashboardUrl) throw new Error(noDashboardError(phaseErrors));
+    console.log(`[processor] Dashboard deployed: ${dashboardUrl}`);
 
     // The slug /process-survey actually deployed under (parsed from DEPLOYED_URL)
     // may differ from SURVEY_NAME — e.g. it's derived from the rule ("ai-cli-tools"
@@ -219,6 +227,7 @@ function runClaude(promptText, model, timeoutMs = PHASE1_TIMEOUT_MS) {
     let buffer = '';
     let collected = '';
     let stderr = '';
+    let resultError = '';
 
     const handleLine = (line) => {
       const trimmed = line.trim();
@@ -230,6 +239,11 @@ function runClaude(promptText, model, timeoutMs = PHASE1_TIMEOUT_MS) {
         return; // ignore any non-JSON noise
       }
       logClaudeEvent(evt);
+      // In stream-json mode the reason for a failed run (e.g. "Invalid API key")
+      // is in the result event, not on stderr.
+      if (evt.type === 'result' && evt.is_error) {
+        resultError = String(evt.result || evt.subtype || 'error');
+      }
       const text = claudeEventText(evt);
       if (text) collected += `${text}\n`;
     };
@@ -252,7 +266,9 @@ function runClaude(promptText, model, timeoutMs = PHASE1_TIMEOUT_MS) {
     proc.on('close', (code) => {
       if (buffer) handleLine(buffer);
       if (code !== 0) {
-        reject(new Error(`Claude Code exited with code ${code}. Stderr: ${stderr.slice(-500)}`));
+        const why = [resultError && `Claude: ${resultError.slice(0, 500)}`, stderr.trim() && `Stderr: ${stderr.slice(-500)}`]
+          .filter(Boolean).join('. ') || 'no output';
+        reject(new Error(`Claude Code exited with code ${code}. ${why}`));
       } else {
         resolve(collected);
       }
@@ -299,7 +315,9 @@ function claudeEventText(evt) {
   return '';
 }
 
+// Returns why the Claude token could not be read, or null.
 async function loadSecrets(keyVaultUrl) {
+  let tokenError = null;
   const { DefaultAzureCredential } = require('@azure/identity');
   const { SecretClient } = require('@azure/keyvault-secrets');
 
@@ -316,6 +334,7 @@ async function loadSecrets(keyVaultUrl) {
     }
   } catch (error) {
     console.warn(`[processor] Could not load secret "anthropic-oauth-token": ${error.message}`);
+    tokenError = error.message;
   }
 
   // Optional: the ElevenLabs key enables the recap walkthrough. Absent ⇒ the
@@ -329,6 +348,7 @@ async function loadSecrets(keyVaultUrl) {
   } catch (error) {
     console.warn(`[processor] No "elevenlabs-api-key" secret — recap video disabled: ${error.message}`);
   }
+  return tokenError;
 }
 
 main();

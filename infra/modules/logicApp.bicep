@@ -34,6 +34,9 @@ param resultEmailTo array
 @description('Failure / no-survey alert recipients')
 param alertEmailTo array
 
+@description('Result email Bcc recipients (empty in dev mode)')
+param resultEmailBcc array
+
 @description('Run on the Monday schedule (false keeps the workflow disabled, e.g. staging)')
 param scheduleEnabled bool
 
@@ -79,6 +82,7 @@ resource workflow 'Microsoft.Logic/workflows@2019-05-01' = {
       folderPath: { value: sharePointFolderPath }
       resultTo: { value: resultEmailTo }
       alertTo: { value: alertEmailTo }
+      resultBcc: { value: resultEmailBcc }
     }
   }
   tags: costCategoryTag

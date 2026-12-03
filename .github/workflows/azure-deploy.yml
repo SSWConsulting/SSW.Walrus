@@ -57,6 +57,7 @@ jobs:
             --parameters "infra/${WALRUS_ENVIRONMENT}.bicepparam" \
             --parameters imageTag=latest \
             --parameters deployConnections=${{ vars.WALRUS_DEPLOY_CONNECTIONS || 'true' }} \
+            --parameters emailMode=${{ vars.WALRUS_EMAIL_MODE || 'dev' }} \
             --query properties.outputs.dashboardStorageAccountName.value -o tsv)
           echo "DASHBOARD_ACCOUNT=$DASHBOARD_ACCOUNT" >> "$GITHUB_ENV"
 

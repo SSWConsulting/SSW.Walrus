@@ -12,5 +12,7 @@ param scheduleEnabled = false
 param sharePointSiteUrl = 'https://sswcom.sharepoint.com/sites/SSWFreeLunch'
 param sharePointFolderPath = '/Shared Documents/General'
 // Just Eddie for now; the report moves to SSWAll later.
-param resultEmailTo = [ 'eddiekranz@ssw.com.au' ]
-param alertEmailTo = [ 'eddiekranz@ssw.com.au' ]
+param resultEmailTo = [ 'BradyStroud@ssw.com.au', 'eddiekranz@ssw.com.au' ]
+param alertEmailTo = [ 'BradyStroud@ssw.com.au', 'eddiekranz@ssw.com.au' ]
+// Used only when the deploy runs with emailMode=prod (repo variable WALRUS_EMAIL_MODE)
+param allStaffEmailBcc = [ 'SSWAll@ssw.com.au' ]

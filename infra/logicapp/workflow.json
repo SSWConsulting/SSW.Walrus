@@ -32,6 +32,9 @@
     },
     "alertTo": {
       "type": "Array"
+    },
+    "resultBcc": {
+      "type": "Array"
     }
   },
   "triggers": {
@@ -421,6 +424,7 @@
                               "path": "/v2/Mail",
                               "body": {
                                 "To": "@{join(parameters('resultTo'), ';')}",
+                                "Bcc": "@{join(parameters('resultBcc'), ';')}",
                                 "Subject": "Survey results: @{body('Get_result')?['topic']}",
                                 "Body": "@{body('Get_result')?['emailHtml']}",
                                 "Importance": "Normal"

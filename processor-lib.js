@@ -118,6 +118,23 @@ function noDashboardError(phaseErrors) {
   return `No dashboard was deployed. ${detail}`;
 }
 
+// One log line with what a Claude Code phase used, from its stream-json `result` event.
+// `modelUsage` counts the subagents too. `total_cost_usd` is the API-price equivalent:
+// a subscription token is not billed per token, but the number still sizes the run.
+function formatRunUsage(evt) {
+  const models = evt.modelUsage || {};
+  const sum = (k) => Object.values(models).reduce((n, m) => n + (m[k] || 0), 0);
+  const tok = (n) => `${(n / 1e6).toFixed(2)}M`;
+  const parts = [];
+  if (typeof evt.total_cost_usd === 'number') parts.push(`$${evt.total_cost_usd.toFixed(2)} at API prices`);
+  if (Object.keys(models).length) {
+    parts.push(`input ${tok(sum('inputTokens'))}`, `output ${tok(sum('outputTokens'))}`,
+      `cache write ${tok(sum('cacheCreationInputTokens'))}`, `cache read ${tok(sum('cacheReadInputTokens'))}`,
+      `models ${Object.keys(models).join(', ')}`);
+  }
+  return parts.join(' | ');
+}
+
 const RESULTS_CONTAINER = 'survey-results';
 
 // Upload the run's result JSON; `containerClient` is the survey-results ContainerClient.
@@ -157,5 +174,6 @@ module.exports = {
   extractDeployedUrl,
   claudeLoginError,
   noDashboardError,
+  formatRunUsage,
   RESULTS_CONTAINER,
 };

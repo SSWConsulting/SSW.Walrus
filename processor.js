@@ -26,6 +26,7 @@ const {
   extractDeployedUrl,
   claudeLoginError,
   noDashboardError,
+  formatRunUsage,
   RESULTS_CONTAINER,
 } = require('./processor-lib');
 
@@ -301,6 +302,8 @@ function logClaudeEvent(evt) {
     const turns = evt.num_turns != null ? `${evt.num_turns} turns` : '';
     const dur = evt.duration_ms ? `${Math.round(evt.duration_ms / 1000)}s` : '';
     console.log(`[claude] result: ${evt.subtype || ''} ${evt.is_error ? 'ERROR' : 'ok'} ${turns} ${dur}`.replace(/\s+/g, ' ').trim());
+    const usage = formatRunUsage(evt);
+    if (usage) console.log(`[claude] usage: ${usage}`);
   }
 }
 

@@ -1,6 +1,7 @@
 // SSW.Walrus - Main Infrastructure Orchestration
 // Survey analysis pipeline: Logic App (Mon 8am) -> SharePoint file -> blob -> Container App Job
-// (Claude) -> $web dashboard + result blob -> Logic App emails the result
+// (Claude) -> private `reports` dashboard + result blob -> Logic App emails the result.
+// The Walrus portal (App Service) signs SSW staff in with SSW IdentityServer and serves the dashboards.
 //
 // Deploy: az deployment group create -g <rg> --template-file main.bicep --parameters staging.bicepparam
 //         (prod.bicepparam for the SSW-owned production stack)
@@ -63,6 +64,15 @@ param scheduleEnabled bool
 @description('Deploy the SharePoint/Outlook API connections. Set false after the first deploy if redeploying resets their authorisation.')
 param deployConnections bool = true
 
+@description('Walrus portal origin. Empty = the App Service default host. Must match the IdentityServer client redirect URI.')
+param portalOrigin string = ''
+
+@description('SSW IdentityServer issuer the portal signs in with')
+param identityServerIssuer string = 'https://identity.ssw.com.au'
+
+@description('OIDC client ID registered for the portal in SSW IdentityServer')
+param portalOidcClientId string = 'ssw-walrus-portal'
+
 @description('Cost category tag for billing')
 param costCategoryTag CostCategoryTag
 
@@ -112,7 +122,7 @@ module storage 'modules/storage.bicep' = {
   }
 }
 
-// 4b. Dashboard Storage (static website hosting for survey dashboards)
+// 4b. Dashboard Storage (private reports container; $web keeps only old-link redirects)
 module dashboardStorage 'modules/dashboardStorage.bicep' = {
   name: 'provision-dashboard-storage-${suffix}'
   params: {
@@ -141,6 +151,29 @@ module containerRegistry 'modules/containerRegistry.bicep' = {
 // spending cap. The job's real output lands in blob storage; live debugging
 // works via `az containerapp job logs show --follow` with no workspace.)
 
+// 5. Walrus portal (SSW sign-in in front of the dashboards)
+var effectivePortalOrigin = empty(portalOrigin) ? 'https://app-${project}-portal-${environment}.azurewebsites.net' : portalOrigin
+module portal 'modules/portal.bicep' = {
+  name: 'provision-portal-${suffix}'
+  params: {
+    project: project
+    environment: environment
+    location: location
+    costCategoryTag: costCategoryTag
+    managedIdentityId: managedIdentity.outputs.id
+    managedIdentityClientId: managedIdentity.outputs.clientId
+    keyVaultUrl: keyVault.outputs.keyVaultUrl
+    dashboardStorageAccountName: dashboardStorage.outputs.name
+    dashboardContainer: dashboardStorage.outputs.reportsContainer
+    portalOrigin: effectivePortalOrigin
+    identityServerIssuer: identityServerIssuer
+    oidcClientId: portalOidcClientId
+  }
+  dependsOn: [
+    keyVaultRoleAssignment
+  ]
+}
+
 // 6. Container App Environment + Job
 module containerApp 'modules/containerApp.bicep' = {
   name: 'provision-container-app-${suffix}'
@@ -157,7 +190,8 @@ module containerApp 'modules/containerApp.bicep' = {
     claudeModel: claudeModel
     storageAccountName: storage.outputs.name
     dashboardStorageAccountName: dashboardStorage.outputs.name
-    dashboardBaseUrl: dashboardStorage.outputs.staticWebsiteHost
+    dashboardContainer: dashboardStorage.outputs.reportsContainer
+    dashboardBaseUrl: portal.outputs.host
     walkthroughVoiceId: walkthroughVoiceId
     recapEnabled: recapEnabled
     costCategoryTag: costCategoryTag
@@ -208,6 +242,8 @@ output keyVaultUrl string = keyVault.outputs.keyVaultUrl
 output storageAccountName string = storage.outputs.name
 output dashboardStorageAccountName string = dashboardStorage.outputs.name
 output dashboardStaticWebsiteHost string = dashboardStorage.outputs.staticWebsiteHost
+output portalAppName string = portal.outputs.name
+output portalOrigin string = effectivePortalOrigin
 output containerAppJobName string = containerApp.outputs.jobName
 output logicAppName string = logicApp.outputs.name
 output acrLoginServer string = containerRegistry.outputs.loginServer

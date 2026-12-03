@@ -1,0 +1,238 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, request } from 'node:http';
+import { Readable } from 'node:stream';
+import { randomBytes } from 'node:crypto';
+import { createHandler } from '../src/app.js';
+import { blobName, isSswStaff, loadConfig, safeReturnTo } from '../src/config.js';
+import { seal } from '../src/session.js';
+
+const KEY = randomBytes(32);
+const config = {
+  origin: 'https://walrus.example.com', host: 'walrus.example.com', aliasHosts: new Set(['old.example.net']),
+  issuer: 'https://identity.example.com', clientId: 'ssw-walrus-portal', redirectUri: 'https://walrus.example.com/auth/callback',
+  account: 'sawalrustestweb', container: 'reports', sessionKey: KEY, port: 0,
+};
+
+function fakeReports(files) {
+  const blobs = new Map(Object.entries(files).map(([name, f]) => [name, {
+    body: Buffer.from(f.body), contentType: f.type, metadata: f.metadata || {}, lastModified: f.date || new Date('2026-11-28T00:00:00Z'),
+  }]));
+  return {
+    async *listBlobsFlat() {
+      for (const [name, b] of blobs) yield { name, metadata: b.metadata, properties: { lastModified: b.lastModified } };
+    },
+    getBlobClient(name) {
+      const b = blobs.get(name);
+      const missing = () => Object.assign(new Error('BlobNotFound'), { statusCode: 404 });
+      return {
+        async getProperties() {
+          if (!b) throw missing();
+          return { contentLength: b.body.length, contentType: b.contentType, etag: '"e1"', lastModified: b.lastModified };
+        },
+        async download(offset, count) {
+          if (!b) throw missing();
+          return { readableStreamBody: Readable.from([b.body.subarray(offset, offset + count)]) };
+        },
+      };
+    },
+  };
+}
+
+function fakeAuth(claims) {
+  return {
+    async begin() {
+      return { url: 'https://identity.example.com/connect/authorize?x=1', transaction: { verifier: 'v', state: 'state-1', nonce: 'n' } };
+    },
+    async finish(url, transaction) {
+      assert.equal(transaction.verifier, 'v');
+      return { claims, idToken: 'header.payload.signature' };
+    },
+    async logoutUrl(idToken) { return `https://identity.example.com/connect/endsession${idToken ? `?id_token_hint=${idToken}` : ''}`; },
+  };
+}
+
+const staff = { sub: 'u1', email: 'Jane@SSW.com.au', email_verified: true, name: 'Jane' };
+const files = {
+  'ai-cli-tools/index.html': { body: '<html>dashboard</html>', type: 'text/html; charset=utf-8', metadata: { title: encodeURIComponent('AI CLI tools <b>') } },
+  'ai-cli-tools/walkthrough.mp4': { body: '0123456789', type: 'video/mp4' },
+};
+
+async function withServer(options, fn) {
+  const logger = { error() {}, warn() {} };
+  const server = createServer(createHandler({ config, auth: fakeAuth(staff), reports: fakeReports(files), logger, ...options }));
+  await new Promise((r) => server.listen(0, r));
+  try {
+    return await fn(server.address().port);
+  } finally {
+    server.close();
+  }
+}
+
+function call(port, path, { method = 'GET', host = config.host, headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = request({ port, path, method, headers: { host, ...headers } }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+const sessionCookie = (data = { sub: 'u1', email: 'jane@ssw.com.au', name: 'Jane', iss: config.issuer }, purpose = 'session') =>
+  `__Host-walrus_session=${seal(KEY, purpose, data, 3600)}`;
+
+test('health check answers on any host', () => withServer({}, async (port) => {
+  const res = await call(port, '/healthz', { host: 'app-walrus-portal-staging.azurewebsites.net' });
+  assert.equal(res.status, 200);
+}));
+
+test('unknown hosts are refused and alias hosts redirect to the origin', () => withServer({}, async (port) => {
+  assert.equal((await call(port, '/', { host: 'evil.example.org' })).status, 421);
+  const alias = await call(port, '/ai-cli-tools/?x=1', { host: 'old.example.net' });
+  assert.equal(alias.status, 308);
+  assert.equal(alias.headers.location, 'https://walrus.example.com/ai-cli-tools/?x=1');
+}));
+
+test('the logo is public so the result email can load it', () => withServer({}, async (port) => {
+  const res = await call(port, '/ssw-logo.png');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['content-type'], 'image/png');
+}));
+
+test('dashboards and the list need a session', () => withServer({}, async (port) => {
+  for (const path of ['/', '/ai-cli-tools/', '/ai-cli-tools/walkthrough.mp4']) {
+    const res = await call(port, path);
+    assert.equal(res.status, 302, path);
+    assert.equal(res.headers.location, `/auth/login?returnTo=${encodeURIComponent(path)}`);
+  }
+}));
+
+test('a login cookie cannot be used as a session cookie', () => withServer({}, async (port) => {
+  const res = await call(port, '/', { headers: { cookie: sessionCookie({ sub: 'u1', iss: config.issuer }, 'login') } });
+  assert.equal(res.status, 302);
+}));
+
+test('a session from another issuer is not accepted', () => withServer({}, async (port) => {
+  const res = await call(port, '/', { headers: { cookie: sessionCookie({ sub: 'u1', iss: 'https://other.example.com' }) } });
+  assert.equal(res.status, 302);
+}));
+
+async function signIn(port, claimsAuth) {
+  const login = await call(port, '/auth/login?returnTo=%2Fai-cli-tools%2F');
+  assert.equal(login.status, 302);
+  assert.match(login.headers.location, /^https:\/\/identity\.example\.com\//);
+  const [loginCookie] = login.headers['set-cookie'];
+  assert.match(loginCookie, /^__Host-walrus_login_[0-9a-f]{16}=.+; Path=\/; Secure; HttpOnly; SameSite=Lax/);
+  return call(port, '/auth/callback?code=c&state=state-1', { headers: { cookie: loginCookie.split(';')[0] } });
+}
+
+test('SSW staff sign in and return to the page they asked for', () => withServer({}, async (port) => {
+  const res = await signIn(port);
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.location, '/ai-cli-tools/');
+  const session = res.headers['set-cookie'].find((c) => c.startsWith('__Host-walrus_session='));
+  assert.match(session, /Max-Age=43200/);
+  const page = await call(port, '/', { headers: { cookie: session.split(';')[0] } });
+  assert.equal(page.status, 200);
+  assert.match(page.body, /jane@ssw\.com\.au/);
+  const hint = res.headers['set-cookie'].find((c) => c.startsWith('__Host-walrus_idt='));
+  assert.match(hint, /HttpOnly/);
+  const out = await call(port, '/auth/logout', { method: 'POST', headers: { cookie: hint.split(';')[0] } });
+  assert.equal(out.headers.location, 'https://identity.example.com/connect/endsession?id_token_hint=header.payload.signature');
+}));
+
+for (const [label, claims] of [
+  ['another domain', { ...staff, email: 'jane@gmail.com' }],
+  ['a look-alike domain', { ...staff, email: 'jane@evilssw.com.au' }],
+  ['an unverified email', { ...staff, email_verified: false }],
+  ['email_verified as a string', { ...staff, email_verified: 'true' }],
+]) {
+  test(`sign-in is refused for ${label}`, () => withServer({ auth: fakeAuth(claims) }, async (port) => {
+    const res = await signIn(port);
+    assert.equal(res.status, 403);
+    assert.ok(!(res.headers['set-cookie'] || []).some((c) => c.startsWith('__Host-walrus_session=') && !c.includes('Max-Age=0')));
+  }));
+}
+
+test('a callback without its login cookie is refused', () => withServer({}, async (port) => {
+  const res = await call(port, '/auth/callback?code=c&state=state-1');
+  assert.equal(res.status, 400);
+}));
+
+test('the survey list shows titles from metadata, escaped', () => withServer({}, async (port) => {
+  const res = await call(port, '/', { headers: { cookie: sessionCookie() } });
+  assert.match(res.body, /AI CLI tools &lt;b&gt;/);
+  assert.match(res.body, /href="\/ai-cli-tools\/"/);
+  assert.match(res.body, /28\/11\/2026/);
+}));
+
+test('a survey path without a slash redirects, so relative links work', () => withServer({}, async (port) => {
+  const res = await call(port, '/ai-cli-tools', { headers: { cookie: sessionCookie() } });
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.location, '/ai-cli-tools/');
+}));
+
+test('a signed-in person gets the dashboard from private storage', () => withServer({}, async (port) => {
+  const res = await call(port, '/ai-cli-tools/', { headers: { cookie: sessionCookie() } });
+  assert.equal(res.status, 200);
+  assert.equal(res.body, '<html>dashboard</html>');
+  assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
+  assert.equal(res.headers['cache-control'], 'private, no-cache');
+}));
+
+test('the recap video supports range requests', () => withServer({}, async (port) => {
+  const headers = { cookie: sessionCookie(), range: 'bytes=2-5' };
+  const res = await call(port, '/ai-cli-tools/walkthrough.mp4', { headers });
+  assert.equal(res.status, 206);
+  assert.equal(res.body, '2345');
+  assert.equal(res.headers['content-range'], 'bytes 2-5/10');
+  const suffix = await call(port, '/ai-cli-tools/walkthrough.mp4', { headers: { ...headers, range: 'bytes=-3' } });
+  assert.equal(suffix.body, '789');
+  const bad = await call(port, '/ai-cli-tools/walkthrough.mp4', { headers: { ...headers, range: 'bytes=20-' } });
+  assert.equal(bad.status, 416);
+}));
+
+test('missing and escaping paths answer 404', () => withServer({}, async (port) => {
+  for (const path of ['/nope/', '/a/%2F/b', '/a/%00/b', '/a/%5C/b']) {
+    const res = await call(port, path, { headers: { cookie: sessionCookie() } });
+    assert.equal(res.status, 404, path);
+  }
+}));
+
+test('dashboards are read-only', () => withServer({}, async (port) => {
+  const res = await call(port, '/ai-cli-tools/', { method: 'POST', headers: { cookie: sessionCookie() } });
+  assert.equal(res.status, 405);
+}));
+
+test('sign out clears the session and goes to IdentityServer', () => withServer({}, async (port) => {
+  const res = await call(port, '/auth/logout', { method: 'POST', headers: { cookie: sessionCookie() } });
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.location, 'https://identity.example.com/connect/endsession');
+  assert.match(res.headers['set-cookie'][0], /^__Host-walrus_session=; .*Max-Age=0/);
+  assert.match(res.headers['set-cookie'][1], /^__Host-walrus_idt=; .*Max-Age=0/);
+}));
+
+test('config rejects unsafe settings', () => {
+  const base = { PORTAL_ORIGIN: 'https://walrus.example.com', DASHBOARD_STORAGE_ACCOUNT: 'sawalrustestweb', PORTAL_SESSION_KEY: KEY.toString('base64') };
+  assert.equal(loadConfig(base).clientId, 'ssw-walrus-portal');
+  assert.equal(loadConfig(base).issuer, 'https://identity.ssw.com.au');
+  assert.throws(() => loadConfig({ ...base, DASHBOARD_CONTAINER: '$web' }), /private container/);
+  assert.throws(() => loadConfig({ ...base, PORTAL_ORIGIN: 'http://walrus.example.com' }), /HTTPS origin/);
+  assert.throws(() => loadConfig({ ...base, PORTAL_ORIGIN: 'https://walrus.example.com/x' }), /HTTPS origin/);
+  assert.throws(() => loadConfig({ ...base, PORTAL_SESSION_KEY: 'c2hvcnQ=' }), /32 bytes/);
+  assert.throws(() => loadConfig({ ...base, PORTAL_SESSION_KEY: undefined }), /PORTAL_SESSION_KEY is required/);
+});
+
+test('helpers keep paths and return targets inside the portal', () => {
+  assert.equal(blobName('/ai-cli-tools/'), 'ai-cli-tools/index.html');
+  assert.equal(blobName('/ai-cli-tools/walkthrough.mp4'), 'ai-cli-tools/walkthrough.mp4');
+  assert.equal(blobName('/%2e%2e/x'), null);
+  assert.equal(safeReturnTo('//evil.example.org/'), '/');
+  assert.equal(safeReturnTo('https://evil.example.org/'), '/');
+  assert.equal(safeReturnTo('/auth/login'), '/');
+  assert.equal(safeReturnTo('/ai-cli-tools/?a=1'), '/ai-cli-tools/?a=1');
+  assert.equal(isSswStaff(staff), true);
+});

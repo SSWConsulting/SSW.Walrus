@@ -2,7 +2,7 @@
 
 ## What This System Does
 
-When a user provides a CSV/XLSX survey export, the system runs 4 specialized AI analysis agents in parallel, consolidates their outputs, generates a chaptered HTML dashboard (with an embedded narrated recap video), and deploys to an Azure Blob static website.
+When a user provides a CSV/XLSX survey export, the system runs 4 specialized AI analysis agents in parallel, consolidates their outputs, generates a chaptered HTML dashboard (with an embedded narrated recap video), and deploys it behind the Walrus portal, which signs SSW staff in with SSW IdentityServer.
 
 ## Architecture at a Glance
 

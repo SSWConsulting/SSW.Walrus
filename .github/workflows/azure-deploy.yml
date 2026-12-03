@@ -2,7 +2,7 @@ name: Build & Deploy (Azure)
 
 # Keyless: GitHub OIDC -> Azure (federated credential on id-walrus-deploy).
 # Builds the image server-side with `az acr build` (no Docker), then deploys the
-# Bicep (Container App Job + Logic App).
+# Bicep (Container App Job + Logic App + Walrus portal) and ships the portal code.
 #
 # The target environment is driven by repo variables so moving between
 # subscriptions is a variable flip, not a code change:
@@ -51,21 +51,57 @@ jobs:
 
       - name: Deploy infrastructure (Bicep)
         run: |
-          DASHBOARD_ACCOUNT=$(az deployment group create \
+          OUTPUTS=$(az deployment group create \
             --resource-group "$AZURE_RESOURCE_GROUP" \
             --template-file infra/main.bicep \
             --parameters "infra/${WALRUS_ENVIRONMENT}.bicepparam" \
             --parameters imageTag=latest \
             --parameters deployConnections=${{ vars.WALRUS_DEPLOY_CONNECTIONS || 'true' }} \
             --parameters emailMode=${{ vars.WALRUS_EMAIL_MODE || 'dev' }} \
-            --query properties.outputs.dashboardStorageAccountName.value -o tsv)
-          echo "DASHBOARD_ACCOUNT=$DASHBOARD_ACCOUNT" >> "$GITHUB_ENV"
+            --query properties.outputs -o json)
+          {
+            echo "DASHBOARD_ACCOUNT=$(jq -r .dashboardStorageAccountName.value <<<"$OUTPUTS")"
+            echo "PORTAL_APP=$(jq -r .portalAppName.value <<<"$OUTPUTS")"
+            echo "PORTAL_ORIGIN=$(jq -r .portalOrigin.value <<<"$OUTPUTS")"
+          } >> "$GITHUB_ENV"
 
-      # Static website hosting is a data-plane setting that Bicep cannot set. Without it the
-      # dashboard URL answers 404 WebsiteDisabled even though the files are in $web.
+      # Static website hosting is a data-plane setting that Bicep cannot set. $web now holds
+      # only the redirect pages at the old public dashboard links (scripts/migrate-dashboards.js),
+      # and without this setting those links answer 404 WebsiteDisabled.
       - name: Enable dashboard static website
         run: |
           az storage blob service-properties update \
             --account-name "$DASHBOARD_ACCOUNT" --auth-mode key \
             --static-website --index-document index.html --404-document index.html \
             --query staticWebsite.enabled -o tsv
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # node_modules ships inside the zip (WEBSITE_RUN_FROM_PACKAGE), so App Service builds nothing.
+      - name: Package Walrus portal
+        working-directory: portal
+        run: |
+          npm ci --omit=dev --no-audit --no-fund
+          npm test
+          zip -qr ../portal.zip package.json src public node_modules
+
+      - name: Deploy Walrus portal
+        run: |
+          az webapp deploy --resource-group "$AZURE_RESOURCE_GROUP" --name "$PORTAL_APP" \
+            --src-path portal.zip --type zip --restart true
+
+      # A missing portal-session-key secret or a bad setting stops the app at startup, so a
+      # signed-out request must reach the sign-in redirect, not only the health check.
+      - name: Check Walrus portal
+        run: |
+          for attempt in $(seq 1 30); do
+            location=$(curl -s -o /dev/null -w '%{redirect_url}' "$PORTAL_ORIGIN/" || true)
+            if [[ "$location" == "$PORTAL_ORIGIN/auth/login"* ]]; then
+              echo "Portal answers: / -> $location"; exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$PORTAL_ORIGIN/ did not redirect to sign-in. Check the portal-session-key Key Vault secret and the app logs."
+          exit 1

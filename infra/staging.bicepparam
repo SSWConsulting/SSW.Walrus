@@ -4,7 +4,7 @@ param project = 'walrus'
 param environment = 'staging'
 param location = 'australiaeast'
 param imageTag = 'latest'
-param claudeModel = 'claude-opus-4-8'
+param claudeModel = 'claude-opus-5-5'
 param costCategoryTag = { 'cost-category': 'dev/test' }
 // Recap video: flip to true once SSW has an ElevenLabs key (docs/logic-app-setup.md)
 param recapEnabled = false

@@ -26,6 +26,7 @@ const {
   extractDeployedUrl,
   claudeLoginError,
   noDashboardError,
+  formatRunUsage,
   RESULTS_CONTAINER,
 } = require('./processor-lib');
 
@@ -93,7 +94,7 @@ async function main() {
 
     // 2. Run Claude Code: analysis + consolidation + dashboard (phase 1)
     console.log('[processor] Running Claude Code /process-survey...');
-    const model = CLAUDE_MODEL || 'claude-opus-4-8';
+    const model = CLAUDE_MODEL || 'claude-opus-5-5';
     let dashboardUrl = null;
     const phaseErrors = [];
     try {
@@ -301,6 +302,8 @@ function logClaudeEvent(evt) {
     const turns = evt.num_turns != null ? `${evt.num_turns} turns` : '';
     const dur = evt.duration_ms ? `${Math.round(evt.duration_ms / 1000)}s` : '';
     console.log(`[claude] result: ${evt.subtype || ''} ${evt.is_error ? 'ERROR' : 'ok'} ${turns} ${dur}`.replace(/\s+/g, ' ').trim());
+    const usage = formatRunUsage(evt);
+    if (usage) console.log(`[claude] usage: ${usage}`);
   }
 }
 

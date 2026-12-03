@@ -133,3 +133,20 @@ test('test_no_dashboard_error_names_each_phase', () => {
   assert.match(msg, /^No dashboard was deployed\. Phase 1: .*Invalid API key \| Phase 2: .*Invalid API key$/);
   assert.match(noDashboardError([]), /without printing a DEPLOYED_URL line/);
 });
+
+test('test_run_usage_sums_every_model', () => {
+  const { formatRunUsage } = require('../processor-lib');
+  const line = formatRunUsage({
+    total_cost_usd: 6.4321,
+    modelUsage: {
+      'claude-opus-5-5': { inputTokens: 20000, outputTokens: 150000, cacheCreationInputTokens: 400000, cacheReadInputTokens: 6000000 },
+      'claude-haiku-5-5': { inputTokens: 10000, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
+    },
+  });
+  assert.equal(line, '$6.43 at API prices | input 0.03M | output 0.15M | cache write 0.40M | cache read 6.00M | models claude-opus-5-5, claude-haiku-5-5');
+});
+
+test('test_run_usage_empty_without_data', () => {
+  const { formatRunUsage } = require('../processor-lib');
+  assert.equal(formatRunUsage({ type: 'result' }), '');
+});

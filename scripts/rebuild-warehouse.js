@@ -46,9 +46,10 @@ function wanted(name) {
 }
 
 /** Run a command; never rejects. Resolves { code, stdout, stderr }. */
-function defaultRun(cmd, args, { cwd, timeout } = {}) {
+function defaultRun(cmd, args, { cwd, timeout, signal } = {}) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { cwd, timeout, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    // `signal` kills the child when the caller's cap is hit
+    execFile(cmd, args, { cwd, timeout, signal, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
       resolve({ code, stdout: String(stdout || ''), stderr: String(stderr || '') || (err && !stdout ? err.message : '') });
     });
@@ -79,16 +80,20 @@ function cacheFiles(dataDir) {
 
 const tail = (s) => String(s || '').trim().split('\n').slice(-5).join(' | ').slice(0, 800);
 
-const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const sleep = (ms, signal) => new Promise((r) => {
+  const t = setTimeout(r, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
+});
+const ABORTED = { ok: false, reason: 'aborted: the caller stopped the rebuild (time cap); nothing uploaded' };
 const isConflict = (err) => err && (err.statusCode === 409 || err.statusCode === 412);
 
 /**
  * Hold a 60-second blob lease on `walrus.lock` (renewed every 20 s) for the whole rebuild, so two
  * job executions (the back-fill posts many weeks at once) never interleave: the second one waits,
  * then downloads everything the first one wrote. A crashed run's lease lapses within a minute.
- * Resolves a release function, or null when the lock stayed taken for lockWaitMs.
+ * Resolves a release function, or null when the lock stayed taken for lockWaitMs or `signal` aborted.
  */
-async function acquireLock(data, { lockWaitMs, lockPollMs, logger }) {
+async function acquireLock(data, { lockWaitMs, lockPollMs, logger, signal }) {
   try {
     await data.getBlockBlobClient(LOCK_BLOB).uploadData(Buffer.alloc(0), { conditions: { ifNoneMatch: '*' } });
   } catch (err) {
@@ -103,10 +108,11 @@ async function acquireLock(data, { lockWaitMs, lockPollMs, logger }) {
       break;
     } catch (err) {
       if (!isConflict(err)) throw err;
-      if (Date.now() >= deadline) return null;
+      if (Date.now() >= deadline || signal?.aborted) return null;
       if (!waited) logger.info('[warehouse] another rebuild is running; waiting for it to finish');
       waited = true;
-      await sleep(lockPollMs);
+      await sleep(lockPollMs, signal);
+      if (signal?.aborted) return null;
     }
   }
   const timer = setInterval(() => {
@@ -125,6 +131,7 @@ async function rebuildWarehouse({
   workDir,
   logger = console,
   enrich = true,
+  signal, // AbortSignal: aborts the lock wait, kills the python child, and skips every upload
   lockWaitMs = 10 * MINUTE,
   // seams for tests
   container,
@@ -134,20 +141,25 @@ async function rebuildWarehouse({
   lockPollMs = 15 * 1000,
   tmpRoot = os.tmpdir(),
 } = {}) {
+  if (signal?.aborted) return ABORTED;
   const data = container || dataContainerFor(account, credential);
-  const release = await acquireLock(data, { lockWaitMs, lockPollMs, logger });
+  const release = await acquireLock(data, { lockWaitMs, lockPollMs, logger, signal });
+  if (signal?.aborted) {
+    if (release) await release();
+    return ABORTED;
+  }
   if (!release) return { ok: false, reason: `another rebuild held walrus.lock for over ${Math.round(lockWaitMs / 1000)}s` };
   // A folder we made holds every week's names and answers: never leave it behind.
   const work = workDir || fs.mkdtempSync(path.join(tmpRoot, 'walrus-warehouse-'));
   try {
-    return await rebuildLocked({ data, work, logger, enrich, run, repoRoot, python });
+    return await rebuildLocked({ data, work, logger, enrich, run, repoRoot, python, signal });
   } finally {
     await release();
     if (!workDir) fs.rmSync(work, { recursive: true, force: true });
   }
 }
 
-async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python }) {
+async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python, signal }) {
   const dataDir = path.join(work, 'data');
   const outDb = path.join(work, 'walrus.db');
   fs.rmSync(dataDir, { recursive: true, force: true });
@@ -159,6 +171,7 @@ async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python
   let weekFiles = 0;
   let downloaded = 0;
   for await (const blob of data.listBlobsFlat()) {
+    if (signal?.aborted) return ABORTED;
     if (!wanted(blob.name)) continue;
     const dest = path.join(dataDir, ...blob.name.split('/'));
     if (!dest.startsWith(dataDir + path.sep)) continue;
@@ -172,7 +185,7 @@ async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python
   const before = cacheFiles(dataDir);
 
   const py = (step, script, args) => run(python, [path.join(repoRoot, 'templates', script), ...args],
-    { cwd: repoRoot, timeout: TIMEOUTS[step] });
+    { cwd: repoRoot, timeout: TIMEOUTS[step], signal });
 
   // 2. enrich (another workstream's script; optional)
   const enrichScript = path.join(repoRoot, 'templates', 'enrich-warehouse.py');
@@ -181,12 +194,17 @@ async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python
     if (r.code !== 0) logger.warn(`[warehouse] enrich failed (exit ${r.code}); building with the cached labels: ${tail(r.stderr)}`);
   }
 
+  if (signal?.aborted) return ABORTED;
+
   // 3. roster
   const roster = await py('roster', 'fetch-roster.py', [dataDir]);
   if (roster.code !== 0) logger.warn(`[warehouse] roster fetch failed (exit ${roster.code}); keeping the last roster: ${tail(roster.stderr)}`);
 
+  if (signal?.aborted) return ABORTED;
+
   // 4. build
   const build = await py('build', 'build-warehouse.py', [dataDir, outDb]);
+  if (signal?.aborted) return ABORTED;
   if (build.code !== 0 || !fs.existsSync(outDb)) {
     return { ok: false, reason: `build failed (exit ${build.code}): ${tail(build.stderr)}` };
   }

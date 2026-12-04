@@ -134,6 +134,8 @@ def _respondents(cons):
         name = str(p.get("name") or "").strip()
         if not name or name == "—":
             continue
+        if "personKey" in p and not p["personKey"]:
+            continue  # anonymous / unidentifiable row: never a person (an old export has no field at all)
         pk = str(p.get("personKey") or "").strip() or name_key(name)
         out.append((name, pk, p))
     return out
@@ -344,6 +346,8 @@ def _insert_blockers(db, wid, blockers, keys_by_name, alias):
         return
 
     def key_of(item):
+        if "personKey" in item and not item["personKey"]:
+            return None  # no name and no email: cannot be attributed
         pk = str(item.get("personKey") or "").strip()
         return alias.get(pk, pk) if pk else _person_for(keys_by_name, item.get("respondent"))
 

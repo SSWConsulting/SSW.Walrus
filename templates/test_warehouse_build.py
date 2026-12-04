@@ -180,6 +180,36 @@ def test_name_fallback_without_email_match_stays_name_key():
     assert db.execute("SELECT person_key, name_slug FROM people").fetchall() == [("name:old timer", "old-timer")]
 
 
+def test_null_person_key_rows_are_skipped():
+    # Anonymous Forms rows pool into one "—" respondent with personKey null; a blocker with no name
+    # and no email also has personKey null. Neither may become a person. A respondent from an old
+    # export with no personKey field at all still falls back to a name: key.
+    root = tempfile.mkdtemp()
+    qs = [("q1", "rating", "How good?", [])]
+    for wid in ("2026-01-02-ctf-a", "2026-02-02-ctf-b"):
+        write_week(root, wid, qs, [("Ann Lee", key("ann@example.com"), {"q1": 4}),
+                                   ("Pat Kim", None, {"q1": 2})])
+        path = Path(root) / "weeks" / wid / "consolidated.json"
+        cons = json.loads(path.read_text())
+        cons["people"]["respondents"].append({"name": "—", "personKey": None, "answers": []})
+        cons["blockers"] = {"people": [
+            {"respondent": "—", "personKey": None, "severity": "high", "blockedBy": "Adam", "detail": "x"},
+            {"respondent": "Pat Kim", "personKey": None, "severity": "low", "blockedBy": "Adam", "detail": "y"}],
+            "needsReview": [{"respondent": "Pat Kim", "personKey": None, "answer": "Other", "detail": ""}]}
+        path.write_text(json.dumps(cons))
+    old = Path(root) / "weeks" / "2026-01-02-ctf-a" / "consolidated.json"
+    cons = json.loads(old.read_text())
+    del cons["people"]["respondents"][0]["personKey"]          # an export from before personKey
+    old.write_text(json.dumps(cons))
+    db, _ = build(root)
+    keys = sorted(r[0] for r in db.execute("SELECT person_key FROM people"))
+    assert keys == [key("ann@example.com")], keys   # the old no-key row merged by name
+    assert count(db, "answers", "WHERE person_key IS NULL") == 0
+    assert count(db, "answers") == 2
+    assert count(db, "blockers") == 0
+    assert count(db, "people", "WHERE display_name IN ('—', 'Pat Kim')") == 0
+
+
 def test_name_slug_collision_gets_suffix():
     root = tempfile.mkdtemp()
     qs = [("q1", "rating", "How good?", [])]

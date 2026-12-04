@@ -275,3 +275,62 @@ test('removes the temp folder it made, and warns about skipped weeks', async () 
   assert.ok(warnings.some((w) => w.includes('2026-08-14-ctf-dotnet-aspire')), warnings);
   assert.deepEqual(fs.readdirSync(tmpRoot), []);
 });
+
+test('passes the abort signal to every python step', async () => {
+  const controller = new AbortController();
+  const seen = [];
+  const { run } = fakeRun();
+  const spy = async (cmd, args, opts) => { seen.push(opts.signal); return run(cmd, args, opts); };
+  const result = await rebuildWarehouse({ container: fakeContainer(fixtureBlobs()), workDir: workDir(), logger: quiet,
+    run: spy, repoRoot: repoWith({ enrichScript: true }), signal: controller.signal });
+  assert.equal(result.ok, true);
+  assert.equal(seen.length, 3);
+  assert.ok(seen.every((s) => s === controller.signal));
+});
+
+test('aborted mid-run: uploads nothing and lets go of the lock', async () => {
+  const controller = new AbortController();
+  const container = fakeContainer(fixtureBlobs());
+  const { run } = fakeRun();
+  const aborting = async (cmd, args, opts) => {
+    const r = await run(cmd, args, opts);
+    if (path.basename(args[0]) === 'build-warehouse.py') controller.abort();
+    return r;
+  };
+  const result = await rebuildWarehouse({ container, workDir: workDir(), logger: quiet, run: aborting,
+    repoRoot: repoWith({ enrichScript: true }), signal: controller.signal });
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /abort/);
+  assert.deepEqual(container.uploads, []);
+  assert.equal(container.shared.leases.get(LOCK), false);
+});
+
+test('an already-aborted signal touches nothing', async () => {
+  const container = fakeContainer(fixtureBlobs());
+  const { run, calls } = fakeRun();
+  const result = await rebuildWarehouse({ container, workDir: workDir(), logger: quiet, run,
+    repoRoot: repoWith({ enrichScript: true }), signal: AbortSignal.abort() });
+  assert.equal(result.ok, false);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(container.downloads, []);
+  assert.ok(!container.blobs.has(LOCK));
+});
+
+test('abort stops the wait for another rebuild', async () => {
+  const container = fakeContainer(fixtureBlobs());
+  container.blobs.set(LOCK, Buffer.alloc(0));
+  container.shared.leases.set(LOCK, true);
+  const started = Date.now();
+  const result = await rebuildWarehouse({ container, workDir: workDir(), logger: quiet, run: fakeRun().run,
+    repoRoot: repoWith({ enrichScript: false }), lockPollMs: 5, signal: AbortSignal.timeout(50) });
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /abort/);
+  assert.ok(Date.now() - started < 2000);
+});
+
+test('defaultRun kills the child process on abort', async () => {
+  const started = Date.now();
+  const r = await defaultRun('python3', ['-c', 'import time; time.sleep(30)'], { signal: AbortSignal.timeout(100) });
+  assert.notEqual(r.code, 0);
+  assert.ok(Date.now() - started < 5000);
+});

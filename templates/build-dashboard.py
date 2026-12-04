@@ -437,8 +437,27 @@ def render_sentiment_overview(so):
 
 def render_people_cards(people):
     respondents = (people or {}).get("respondents") or []
+
+    def _avg(p):
+        try:
+            return float(p.get("averageScore"))
+        except (TypeError, ValueError):
+            return None
+
+    def _name_key(i):
+        return (str(respondents[i].get("name", "")).casefold(), i)
+
+    # Each card carries its position in both orders, and the People toolbar
+    # switches the CSS `order` between them. People with no average go last.
+    by_name = sorted(range(len(respondents)), key=_name_key)
+    by_rating = sorted(range(len(respondents)),
+                       key=lambda i: (_avg(respondents[i]) is None,
+                                      -(_avg(respondents[i]) or 0), _name_key(i)))
+    alpha_rank = {i: r for r, i in enumerate(by_name)}
+    rating_rank = {i: r for r, i in enumerate(by_rating)}
+
     cards = []
-    for p in respondents:
+    for i, p in enumerate(respondents):
         name = p.get("name", "")
         avg = p.get("averageScore")
         rc = p.get("responseCount", 0)
@@ -484,6 +503,7 @@ def render_people_cards(people):
             f'<div x-data="{{ open: false }}" '
             '@expand-all.window="open = true" @collapse-all.window="open = false" '
             f'x-show="!searchQuery || \'{idx}\'.includes(searchQuery.toLowerCase())" '
+            f':style="{{ order: peopleSort === \'rating\' ? {rating_rank[i]} : {alpha_rank[i]} }}" '
             'class="bg-white rounded-lg border border-ssw-gray-200 overflow-hidden">'
             '<div class="question-card-header p-4 flex items-center justify-between" @click="open = !open">'
             '<div class="flex items-center gap-3 flex-1">'

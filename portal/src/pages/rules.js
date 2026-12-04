@@ -5,7 +5,7 @@ import { answersOf, barList, dmy, notFound, page, ratingDistribution } from './c
 // /rules              every SSW rule the team has rated, with how many weeks and the latest mean
 // /rules/{ruleSlug}   one rule: each week's rating distribution and that week's comments on it
 // The rule slug is the last path segment of the rule URL (…/rules/ai-cli-tools -> ai-cli-tools).
-// Comments are free-text answers in that week whose question is about the rule, or links the rule.
+// Comments are free-text answers in that week whose question is about this rule, or links it.
 
 export function ruleSlug(url) {
   let path = String(url ?? '');
@@ -18,6 +18,18 @@ export function ruleSlug(url) {
 const FILLER = /^(n\/?a|na|none|no|nil|nothing|nope|-+|\.+)$/i;
 
 const httpUrl = (url) => /^https?:\/\//i.test(String(url ?? ''));
+
+// SSW rule links written into a question, with or without https:// or www.
+const RULE_LINK = /(?:https?:\/\/)?(?:www\.)?ssw\.com\.au\/rules\/[^\s"'<>)]+/gi;
+
+// Which rules a free-text question is about: its own rule URL, else the rules its text links,
+// else (an about-the-rule question with neither) the week's rule. Compared by slug, never substring.
+function questionRuleSlugs(q, weekRuleUrl) {
+  if (q.rule_url) return [ruleSlug(q.rule_url)];
+  const linked = [...String(q.text ?? '').matchAll(RULE_LINK)].map((m) => ruleSlug(m[0]));
+  if (linked.length) return linked;
+  return q.about === 'rule' && weekRuleUrl ? [ruleSlug(weekRuleUrl)] : [];
+}
 
 // Every rating question about a rule, newest week first, grouped by rule slug.
 function ratedRules(db) {
@@ -58,16 +70,16 @@ ${rules.length ? `<div class="grid">${cards}</div>` : '<p class="card muted">No 
   return page('Rules', body, user, 'rules');
 }
 
-function commentsFor(db, weekId, url) {
+function commentsFor(db, weekId, slug, weekRuleUrl) {
   return db.prepare(`
-    SELECT a.value_text, q.number, p.display_name, p.name_slug, p.photo_url
+    SELECT a.value_text, q.number, q.about, q.text, q.rule_url, p.display_name, p.name_slug, p.photo_url
     FROM answers a
     JOIN questions q ON q.week_id = a.week_id AND q.qid = a.qid
     JOIN people p ON p.person_key = a.person_key
-    WHERE a.week_id = ? AND q.type = 'free-text' AND (q.about = 'rule' OR instr(q.text, ?) > 0)
+    WHERE a.week_id = ? AND q.type = 'free-text'
       AND a.value_text IS NOT NULL AND trim(a.value_text) <> ''
-    ORDER BY q.number, p.display_name`).all(weekId, url)
-    .filter((c) => !FILLER.test(c.value_text.trim()));
+    ORDER BY q.number, p.display_name`).all(weekId)
+    .filter((c) => questionRuleSlugs(c, weekRuleUrl).includes(slug) && !FILLER.test(c.value_text.trim()));
 }
 
 function rulePage(db, user, slug) {
@@ -76,7 +88,7 @@ function rulePage(db, user, slug) {
 
   const sections = rule.ratings.map((r) => {
     const d = ratingDistribution(answersOf(db, r.week_id, r.qid));
-    const comments = commentsFor(db, r.week_id, rule.url);
+    const comments = commentsFor(db, r.week_id, rule.slug, r.week_rule_url);
     const topic = r.dashboard_slug ? `<a href="/${encodeURIComponent(r.dashboard_slug)}/">${escapeHtml(r.topic)}</a>` : escapeHtml(r.topic);
     const list = comments.length
       ? `<ul class="comments">${comments.map((c) => `<li><a class="person" href="/people/${encodeURIComponent(c.name_slug)}">${avatar(c.display_name, c.photo_url, 24)}<span>${escapeHtml(c.display_name)}</span></a> <span class="qnum">Q${c.number}</span><blockquote class="quote">${escapeHtml(c.value_text)}</blockquote></li>`).join('')}</ul>`

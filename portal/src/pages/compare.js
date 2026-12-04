@@ -29,9 +29,12 @@ export const parseJson = (text, fallback) => {
 
 export const mean1 = (values) => (values.length ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1) : null);
 
-// [{ label, percent }] -> HTML bars. Labels and numbers are escaped.
+// [{ label, percent, notAsked? }] -> HTML bars. Labels and numbers are escaped. A row the week never
+// offered shows "–", not 0%: 0% would say nobody picked it.
 export function barList(rows) {
-  return `<div class="bars">${rows.map((r) => `<div class="bar"><span class="bar-label">${escapeHtml(r.label)}</span><div class="bar-track" aria-hidden="true"><div class="bar-fill ${widthClass(r.percent)}"></div></div><span class="bar-value">${r.percent}%</span></div>`).join('')}</div>`;
+  return `<div class="bars">${rows.map((r) => (r.notAsked
+    ? `<div class="bar not-asked"><span class="bar-label">${escapeHtml(r.label)}</span><div class="bar-track" aria-hidden="true"></div><span class="bar-value">–</span></div>`
+    : `<div class="bar"><span class="bar-label">${escapeHtml(r.label)}</span><div class="bar-track" aria-hidden="true"><div class="bar-fill ${widthClass(r.percent)}"></div></div><span class="bar-value">${r.percent}%</span></div>`)).join('')}</div>`;
 }
 
 export const isChoice = (type) => type === 'single-select' || type === 'multi-select';
@@ -143,9 +146,11 @@ function groupPage(db, user, groupId) {
     let stats = '';
     let bars = '';
     if (isChoice(type)) {
+      const own = optionOrder(m, answers[i]);
       const d = choiceDistribution(answers[i], order);
+      const rows = d.rows.map((row) => (own.includes(row.label) ? row : { ...row, notAsked: true }));
       stats = `${d.base} answered`;
-      bars = barList(d.rows);
+      bars = barList(rows) + (rows.some((row) => row.notAsked) ? '<p class="muted small not-asked-note">– not an option that week</p>' : '');
     } else if (type === 'rating') {
       const d = ratingDistribution(answers[i], top);
       stats = `${d.base} answered${d.mean ? ` · Mean ${d.mean}` : ''}`;

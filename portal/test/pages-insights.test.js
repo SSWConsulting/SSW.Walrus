@@ -343,3 +343,53 @@ test('every analysis route has a matcher', () => {
   assert.equal(matchRoute('/insights/x'), null);
   assert.equal(matchRoute('/compare/x'), null);
 });
+
+// ---------- Final review fixes ----------
+
+test('rule comments belong to that rule only, matched per week by rule slug', async () => {
+  const db = fixtureDb();
+  db.exec(`
+    -- The Aspire week also rates the AI CLI rule (an off-week rating) and asks about its own rule.
+    INSERT INTO questions VALUES
+     ('${W2}', 'q9', 9, 'rating', 'rule', 'Rate the AI CLI rule too', NULL, '[]', 'https://www.ssw.com.au/rules/ai-cli-tools'),
+     ('${W2}', 'qt2', 4, 'free-text', 'rule', 'What would you change in the Aspire rule?', NULL, '[]', 'https://www.ssw.com.au/rules/dotnet-aspire'),
+     ('${W2}', 'qt3', 5, 'free-text', 'rule', 'What would you change in the AI CLI rule?', NULL, '[]', 'https://www.ssw.com.au/rules/ai-cli-tools/'),
+     ('${W3}', 'qt3', 5, 'free-text', 'topic', 'Thoughts on https://www.ssw.com.au/rules/ai-cli-tools-advanced ?', NULL, '[]', NULL),
+     ('${W1}', 'qt3', 5, 'free-text', 'topic', 'Thoughts on ssw.com.au/rules/ai-cli-tools/?ref=ctf', NULL, '[]', NULL);
+    INSERT INTO answers VALUES
+     ('${W2}', 'q9', 'pk_ava', 4, NULL, NULL),
+     ('${W2}', 'qt2', 'pk_dan', NULL, 'Aspire comment.', NULL),
+     ('${W2}', 'qt3', 'pk_ben', NULL, 'AI CLI comment from the Aspire week.', NULL),
+     ('${W3}', 'qt3', 'pk_ava', NULL, 'Comment on the advanced rule.', NULL),
+     ('${W1}', 'qt3', 'pk_chloe', NULL, 'Comment via a bare link.', NULL);`);
+  const { html } = await get('/rules/ai-cli-tools', db);
+  assert.doesNotMatch(html, /Aspire comment\./, 'feedback on another rule is never shown as this rule\'s');
+  assert.doesNotMatch(html, /Comment on the advanced rule\./, 'a longer rule slug is not a match');
+  assert.match(html, /AI CLI comment from the Aspire week\./, 'a trailing slash still matches');
+  assert.match(html, /Comment via a bare link\./, 'a link without https or with a query still matches');
+  const aspire = await get('/rules/dotnet-aspire', db);
+  assert.match(aspire.html, /Aspire comment\./);
+  assert.doesNotMatch(aspire.html, /AI CLI comment from the Aspire week\./);
+});
+
+test('compare marks an option a week never offered as not asked, not 0%', async () => {
+  const db = fixtureDb();
+  db.exec(`UPDATE questions SET options_json = '["Claude Code","Copilot CLI","Gemini CLI","None","Codex CLI"]' WHERE week_id = '${W3}' AND qid = 'q2'`);
+  const [may, nov] = columns((await get('/compare?group=g-aaaaaaaaaaaa', db)).html);
+  assert.deepEqual(labelsIn(may), labelsIn(nov));
+  assert.equal(labelsIn(may)[4], 'Codex CLI');
+  assert.equal(valuesIn(may)[4], '–', 'May never offered Codex CLI');
+  assert.equal(valuesIn(nov)[4], '0%', 'November offered it and nobody picked it');
+  assert.match(may, /not an option that week/);
+  assert.doesNotMatch(nov, /not an option that week/);
+});
+
+test('insights styles keep long labels inside the card and do not use alert red', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../public/assets/insights.css', import.meta.url), 'utf8');
+  assert.match(css, /\.bar-label[^{]*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(css, /\.bar-label[^{]*\{[^}]*min-width:\s*0/);
+  const rule = (sel) => (css.match(new RegExp(`(^|\\n)${sel.replace('.', '\\.')} \\{[^}]*\\}`)) || [''])[0];
+  assert.doesNotMatch(rule('.rank'), /--primary|#cd4242/i, 'contrarians and gaps are not alerts');
+  assert.doesNotMatch(rule('.gap-tag'), /#fef2f2|#991b1b/i);
+});

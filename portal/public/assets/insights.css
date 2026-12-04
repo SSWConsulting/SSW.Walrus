@@ -12,6 +12,9 @@
 .compare-col h2 a { color: var(--charcoal); text-decoration: none; }
 .compare-col h2 a:hover { color: var(--primary); }
 .compare-grid .bar, .rule-week .bar { grid-template-columns: minmax(0, 40%) 1fr 44px; }
+.compare-grid .bar-label, .rule-week .bar-label { overflow-wrap: anywhere; min-width: 0; }
+.bar.not-asked .bar-value, .bar.not-asked .bar-label { color: var(--muted); }
+.not-asked-note { margin: 8px 0 0; }
 .qtext { margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
 .qtext a, .examples a { color: inherit; }
 .qtext .qnum { margin-right: 4px; }
@@ -37,7 +40,7 @@
 .insight-section > h2 { font-size: 22px; margin: 0 0 4px; }
 .insight-section > .lead { margin-bottom: 16px; }
 .ranks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: rank; }
-.rank { counter-increment: rank; position: relative; background: #fff; border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 8px; padding: 16px 20px 16px 52px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.rank { counter-increment: rank; position: relative; background: #fff; border: 1px solid var(--border); border-left: 4px solid #d1d5db; border-radius: 8px; padding: 16px 20px 16px 52px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
 .rank::before { content: counter(rank); position: absolute; left: 16px; top: 18px; width: 24px; text-align: center; font: 600 14px "IBM Plex Mono", ui-monospace, monospace; color: var(--muted); }
 .rank-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .rank p.small { margin: 8px 0 0; }
@@ -47,7 +50,7 @@
 .examples blockquote.quote { margin-top: 6px; }
 .example-ref { margin-top: 2px; }
 .examples a.person { color: var(--charcoal); }
-.gap-tag { font-size: 14px; padding: 4px 12px; background: #fef2f2; color: #991b1b; }
+.gap-tag { font-size: 14px; padding: 4px 12px; background: #f3f4f6; color: var(--charcoal); }
 .lens-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 16px; padding: 16px; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
 .lens-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 0; }
 .lens-form label:first-child { flex: 1 1 320px; }

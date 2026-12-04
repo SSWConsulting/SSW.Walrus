@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { fixtureDb } from './helpers.js';
 import { createHandler } from '../src/app.js';
 import { seal } from '../src/session.js';
@@ -189,6 +190,7 @@ test('person page shows their top 3 twins and contrarian moments when ranked', a
   assert.doesNotMatch(eve.html, /Answers most like/, 'a 25% match is not a twin');
   assert.match(eve.html, /answers differently from most of the team/i);
   assert.match(eve.html, /5 of 12/);
+  assert.match(eve.html, /their answer was one that fewer than a quarter of the team gave/);
   assert.match(eve.html, /42%/);
   assert.match(eve.html, /Picked Gemini CLI/);
   assert.match(eve.html, /83% picked Claude Code/);
@@ -341,5 +343,28 @@ test('JSON content type and no-store cache', async () => {
     assert.equal(JSON.parse(res.body).weekId, '2026-11-27-ctf-ai-cli-tools');
   } finally {
     server.close();
+  }
+});
+
+// ---- Final review fixes ----
+
+test('a walrus.db that opens but fails its queries falls back like a missing one', async () => {
+  const broken = new DatabaseSync(':memory:'); // right file, no tables: every query throws
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const home = await get(surveyRoutes, '/', { db: broken });
+    assert.equal(home.status, 200);
+    assert.equal(home.html, surveysPage(await listSurveys(fakeReports(REPORTS)), user), 'the dashboard list still shows');
+    for (const path of ['/people', '/people/ava-nguyen']) {
+      const res = await get(peopleRoutes, path, { db: broken });
+      assert.equal(res.status, 200, path);
+      assert.equal(res.html, noHistoryPage(user), path);
+    }
+    const api = await get(historyRoutes, '/api/history/ai-cli-tools', { db: broken });
+    assert.equal(api.status, 503);
+    assert.deepEqual(api.json, { error: 'no-history' });
+  } finally {
+    console.warn = warn;
   }
 });

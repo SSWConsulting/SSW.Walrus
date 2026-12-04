@@ -86,7 +86,14 @@ export const routes = [{
   },
   async handle({ db, params }) {
     if (!db) return { status: 503, json: { error: 'no-history' } };
-    const history = historyFor(db, params.dashboardSlug);
+    let history;
+    try {
+      history = historyFor(db, params.dashboardSlug);
+    } catch (err) {
+      // A walrus.db that opens but cannot be read is treated like a missing one.
+      console.warn(`walrus.db unreadable on /api/history: ${err.message}`);
+      return { status: 503, json: { error: 'no-history' } };
+    }
     return history ? { status: 200, json: history } : { status: 404, json: { error: 'unknown' } };
   },
 }];

@@ -49,8 +49,15 @@ export const routes = [{
 
     const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
     const needle = q.toLowerCase();
-    const all = db.prepare(`SELECT week_id, survey_date, dashboard_slug, topic, idea, rule_title, response_count, headline
-      FROM weeks ORDER BY survey_date DESC, week_id DESC`).all();
+    let all;
+    try {
+      all = db.prepare(`SELECT week_id, survey_date, dashboard_slug, topic, idea, rule_title, response_count, headline
+        FROM weeks ORDER BY survey_date DESC, week_id DESC`).all();
+    } catch (err) {
+      // A walrus.db that opens but cannot be read: the dashboard list must still work.
+      console.warn(`walrus.db unreadable, showing the plain list: ${err.message}`);
+      return { status: 200, html: surveysPage(folders, user) };
+    }
     const stored = new Set(all.map((w) => w.dashboard_slug).filter(Boolean));
     const weeks = all.filter((w) => matches(needle, w.topic, w.headline, w.idea, w.rule_title));
     const older = folders.filter((s) => !stored.has(s.slug) && matches(needle, s.title, s.slug));

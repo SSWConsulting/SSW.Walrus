@@ -122,7 +122,7 @@ function contrarianSection(stats, weeks, questions) {
       + `<span><strong>${verb[0]} ${escapeHtml(e.answer)}</strong> <span class="muted">· ${escapeHtml(Math.round(Number(e.majorityPercent)))}% ${verb[1]} ${escapeHtml(e.majority)}</span></span></li>`;
   }).join('');
   return `<section class="person-section"><h2>Answers differently from most of the team</h2>`
-    + `<p class="lead muted">On ${stats.minority} of ${stats.answered} structured questions (${percent(stats.score)}%), their answer was one fewer than a quarter of the team gave.</p>`
+    + `<p class="lead muted">On ${stats.minority} of ${stats.answered} structured questions (${percent(stats.score)}%), their answer was one that fewer than a quarter of the team gave.</p>`
     + (moments ? `<ul class="stack answers-list">${moments}</ul>` : '')
     + '</section>';
 }
@@ -167,14 +167,25 @@ export const routes = [{
   match: segmentMatcher('people', 'nameSlug'),
   async handle({ user, db, params }) {
     if (!db) return { status: 200, html: noHistoryPage(user) };
-    if (params.nameSlug === undefined) {
-      const people = db.prepare(`SELECT display_name, name_slug, photo_url, office, role, weeks_answered
-        FROM people ORDER BY display_name COLLATE NOCASE, name_slug`).all();
-      return { status: 200, html: indexPage(people, user) };
+    try {
+      return render(db, user, params);
+    } catch (err) {
+      // A walrus.db that opens but cannot be read is treated like a missing one.
+      console.warn(`walrus.db unreadable on /people: ${err.message}`);
+      return { status: 200, html: noHistoryPage(user) };
     }
-    const person = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, ssw_people_slug, weeks_answered
-      FROM people WHERE name_slug = ?`).get(params.nameSlug);
-    if (!person) return { status: 404, html: notFound(user) };
-    return { status: 200, html: personPage(db, person, user) };
   },
 }];
+
+// The page for /people or /people/{nameSlug}; throws when walrus.db cannot be read.
+function render(db, user, params) {
+  if (params.nameSlug === undefined) {
+    const people = db.prepare(`SELECT display_name, name_slug, photo_url, office, role, weeks_answered
+      FROM people ORDER BY display_name COLLATE NOCASE, name_slug`).all();
+    return { status: 200, html: indexPage(people, user) };
+  }
+  const person = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, ssw_people_slug, weeks_answered
+    FROM people WHERE name_slug = ?`).get(params.nameSlug);
+  if (!person) return { status: 404, html: notFound(user) };
+  return { status: 200, html: personPage(db, person, user) };
+}

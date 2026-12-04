@@ -96,10 +96,9 @@ resource weeklyWorkflow 'Microsoft.Logic/workflows@2019-05-01' = {
   location: location
   properties: {
     state: scheduleEnabled ? 'Enabled' : 'Disabled'
-    definition: loadJsonContent('../logicapp/weekly.json')
-    parameters: {
-      runWorkflowId: { value: runWorkflow.id }
-    }
+    // A Workflow action's host.workflow.id must be a literal resource ID when ARM validates
+    // the definition, so the week run's ID is written into the JSON here, not passed as a parameter.
+    definition: json(replace(loadTextContent('../logicapp/weekly.json'), '__RUN_WORKFLOW_ID__', runWorkflow.id))
   }
   tags: costCategoryTag
 }

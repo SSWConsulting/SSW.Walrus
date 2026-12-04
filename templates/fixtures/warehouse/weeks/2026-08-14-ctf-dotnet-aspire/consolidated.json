@@ -1,0 +1,403 @@
+{
+  "metadata": {
+    "surveyName": ".NET Aspire",
+    "topic": ".NET Aspire",
+    "ruleUrl": "https://www.ssw.com.au/rules/dotnet-aspire",
+    "ruleTitle": "Do you use .NET Aspire?",
+    "responseCount": 6,
+    "dateRange": "2026-08-14"
+  },
+  "executiveSummary": {
+    "bullets": [
+      "Interest is high, production use is low."
+    ],
+    "overallVerdict": "Interest is high, production use is low."
+  },
+  "overallGrade": "C",
+  "context": {
+    "idea": "Is Aspire in our projects yet?",
+    "rule": {
+      "title": "Do you use .NET Aspire?",
+      "url": "https://www.ssw.com.au/rules/dotnet-aspire",
+      "summary": ""
+    },
+    "video": null,
+    "task": null,
+    "questions": [
+      {
+        "qid": "q1",
+        "number": "Q1",
+        "type": "rating",
+        "text": "Read the rule https://www.ssw.com.au/rules/dotnet-aspire and rate it",
+        "truncated": false,
+        "options": [
+          "H",
+          "o",
+          "w",
+          " ",
+          "u",
+          "s",
+          "e",
+          "f",
+          "u",
+          "l",
+          " ",
+          "w",
+          "a",
+          "s",
+          " ",
+          "t",
+          "h",
+          "e",
+          " ",
+          "r",
+          "u",
+          "l",
+          "e",
+          "?"
+        ],
+        "hasOther": false,
+        "summary": "",
+        "missingOptions": []
+      },
+      {
+        "qid": "q2",
+        "number": "Q2",
+        "type": "single-select",
+        "text": "Have you used .NET Aspire?",
+        "truncated": false,
+        "options": [
+          "Yes, in production",
+          "Yes, side project",
+          "No"
+        ],
+        "hasOther": false,
+        "summary": "Aspire use",
+        "missingOptions": []
+      },
+      {
+        "qid": "q3",
+        "number": "Q3",
+        "type": "rating",
+        "text": "(Optional) Watch this video and rate it",
+        "truncated": false,
+        "options": [
+          "V",
+          "i",
+          "d",
+          "e",
+          "o",
+          " ",
+          "r",
+          "a",
+          "t",
+          "i",
+          "n",
+          "g"
+        ],
+        "hasOther": false,
+        "summary": "",
+        "missingOptions": []
+      },
+      {
+        "qid": "q4",
+        "number": "Q4",
+        "type": "rating",
+        "text": "Rate the value of this week's task",
+        "truncated": false,
+        "options": [
+          "T",
+          "a",
+          "s",
+          "k",
+          " ",
+          "v",
+          "a",
+          "l",
+          "u",
+          "e"
+        ],
+        "hasOther": false,
+        "summary": "",
+        "missingOptions": []
+      },
+      {
+        "qid": "qt1",
+        "number": "Q5",
+        "type": "free-text",
+        "text": "What would make you use Aspire?",
+        "truncated": false,
+        "options": [],
+        "hasOther": false,
+        "summary": "What would help",
+        "missingOptions": []
+      }
+    ],
+    "excluded": []
+  },
+  "story": {
+    "beats": [
+      {
+        "headline": "Only 1 of 6 runs Aspire in production",
+        "qids": [
+          "q2"
+        ],
+        "quotes": []
+      }
+    ],
+    "debates": []
+  },
+  "themes": [],
+  "notableQuotes": [],
+  "standoutResponses": [
+    {
+      "name": "Dan Wright",
+      "respondent": "Dan Wright",
+      "response": "We shipped it on a client project; the dashboard alone was worth it.",
+      "question": "What would make you use Aspire?",
+      "qnum": "Q5",
+      "reason": ""
+    }
+  ],
+  "people": {
+    "respondents": [
+      {
+        "name": "Ava Nguyen",
+        "personKey": "79afa8414477dedc4e3e122ee53cc9bfa1bbbaa2cd97f227c581dc027077f997",
+        "photoUrl": "https://raw.githubusercontent.com/SSWConsulting/SSW.People.Profiles/main/Ava-Nguyen/Images/Ava-Nguyen-Profile.jpg",
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 4,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Yes, side project"
+            ]
+          },
+          {
+            "qid": "q3",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q4",
+            "value": 4,
+            "text": null,
+            "options": null
+          }
+        ]
+      },
+      {
+        "name": "Ben Carter",
+        "personKey": "2ec0798d88b2bb472004cf7b603838568bcb82dfe8e55a0b8a42f4d89ed8750b",
+        "photoUrl": null,
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 4,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "No"
+            ]
+          },
+          {
+            "qid": "q3",
+            "value": 5,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q4",
+            "value": 3,
+            "text": null,
+            "options": null
+          }
+        ]
+      },
+      {
+        "name": "Chloe Patel",
+        "personKey": "75a9dc7a356f6dfc1634317a225245f08de54b5c850da37e805a1e2bf4ada173",
+        "photoUrl": null,
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 3,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 3,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "No"
+            ]
+          },
+          {
+            "qid": "q4",
+            "value": 3,
+            "text": null,
+            "options": null
+          }
+        ]
+      },
+      {
+        "name": "Dan Wright",
+        "personKey": "84ccb54bb23d01e122ab0d7f4953536eb23a9e078974231397ee17d014e41814",
+        "photoUrl": null,
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 5,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 5,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Yes, in production"
+            ]
+          },
+          {
+            "qid": "q3",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q4",
+            "value": 5,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "qt1",
+            "value": null,
+            "text": "We shipped it on a client project; the dashboard alone was worth it.",
+            "options": null
+          }
+        ]
+      },
+      {
+        "name": "Eve Moreau",
+        "personKey": "e14b16e731ccdb1a29d79b9a77c65752cdafaa15cde6f4f984ca184fbd387a09",
+        "photoUrl": null,
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 3,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 2,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "No"
+            ]
+          },
+          {
+            "qid": "q4",
+            "value": 2,
+            "text": null,
+            "options": null
+          }
+        ]
+      },
+      {
+        "name": "Finn O'Brien",
+        "personKey": "ed6dfc2d38a334ee7e40c0bf4ff973545cca86ec5e42a098bdd91b742f773739",
+        "photoUrl": null,
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 4,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Yes, side project"
+            ]
+          },
+          {
+            "qid": "q4",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "qt1",
+            "value": null,
+            "text": "A Bicep deploy story that works with our pipelines.",
+            "options": null
+          }
+        ]
+      }
+    ]
+  },
+  "blockers": {
+    "people": [
+      {
+        "respondent": "Dan Wright",
+        "personKey": "84ccb54bb23d01e122ab0d7f4953536eb23a9e078974231397ee17d014e41814",
+        "blockedBy": "Someone else",
+        "severity": "moderate",
+        "severityLabel": "Blocked for a few hours",
+        "answer": "Yes - for a few hours",
+        "detail": "Needed a review from the infra team.",
+        "photoUrl": null
+      }
+    ],
+    "needsReview": []
+  }
+}

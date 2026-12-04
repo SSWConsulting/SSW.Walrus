@@ -1,0 +1,318 @@
+{
+  "metadata": {
+    "surveyName": "AI CLI tools (again)",
+    "topic": "AI CLI tools (again)",
+    "ruleUrl": "https://www.ssw.com.au/rules/ai-cli-tools",
+    "ruleTitle": "Do you use AI CLI tools?",
+    "responseCount": 6,
+    "dateRange": "2026-11-27"
+  },
+  "executiveSummary": {
+    "bullets": [
+      "Claude Code is now near-universal."
+    ],
+    "overallVerdict": "Claude Code is now near-universal."
+  },
+  "overallGrade": "A",
+  "context": {
+    "idea": "Six months on: which AI CLI?",
+    "rule": {
+      "title": "Do you use AI CLI tools?",
+      "url": "https://www.ssw.com.au/rules/ai-cli-tools",
+      "summary": ""
+    },
+    "video": null,
+    "task": null,
+    "questions": [
+      {
+        "qid": "q1",
+        "number": "Q1",
+        "type": "rating",
+        "text": "Read the rule https://www.ssw.com.au/rules/ai-cli-tools and rate it",
+        "truncated": false,
+        "options": [
+          "H",
+          "o",
+          "w",
+          " ",
+          "u",
+          "s",
+          "e",
+          "f",
+          "u",
+          "l",
+          " ",
+          "w",
+          "a",
+          "s",
+          " ",
+          "t",
+          "h",
+          "e",
+          " ",
+          "r",
+          "u",
+          "l",
+          "e",
+          "?"
+        ],
+        "hasOther": false,
+        "summary": "",
+        "missingOptions": []
+      },
+      {
+        "qid": "q2",
+        "number": "Q2",
+        "type": "single-select",
+        "text": "Which AI CLI is your favourite?",
+        "truncated": false,
+        "options": [
+          "Claude Code",
+          "Copilot CLI",
+          "Gemini CLI",
+          "None"
+        ],
+        "hasOther": false,
+        "summary": "Favourite AI CLI",
+        "missingOptions": []
+      },
+      {
+        "qid": "qt1",
+        "number": "Q3",
+        "type": "free-text",
+        "text": "Any comments on AI CLIs?",
+        "truncated": false,
+        "options": [],
+        "hasOther": false,
+        "summary": "Comments",
+        "missingOptions": []
+      }
+    ],
+    "excluded": []
+  },
+  "story": {
+    "beats": [
+      {
+        "headline": "5 of 6 now pick Claude Code",
+        "qids": [
+          "q2"
+        ],
+        "quotes": [
+          {
+            "name": "Chloe Patel",
+            "respondent": "Chloe Patel",
+            "text": "Switched from Copilot CLI in September and never looked back.",
+            "question": "Any comments on AI CLIs?",
+            "qnum": "Q3"
+          }
+        ]
+      }
+    ],
+    "debates": []
+  },
+  "themes": [],
+  "notableQuotes": [
+    {
+      "name": "Eve Moreau",
+      "respondent": "Eve Moreau",
+      "text": "Gemini CLI is free and good enough for scripts.",
+      "question": "Any comments on AI CLIs?",
+      "qnum": "Q3"
+    }
+  ],
+  "standoutResponses": [],
+  "people": {
+    "respondents": [
+      {
+        "name": "Ava Nguyen",
+        "personKey": "79afa8414477dedc4e3e122ee53cc9bfa1bbbaa2cd97f227c581dc027077f997",
+        "photoUrl": "https://raw.githubusercontent.com/SSWConsulting/SSW.People.Profiles/main/Ava-Nguyen/Images/Ava-Nguyen-Profile.jpg",
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 2,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 5,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Claude Code"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Ben Carter",
+        "personKey": "2ec0798d88b2bb472004cf7b603838568bcb82dfe8e55a0b8a42f4d89ed8750b",
+        "photoUrl": null,
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 2,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 5,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Claude Code"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Chloe Patel",
+        "personKey": "75a9dc7a356f6dfc1634317a225245f08de54b5c850da37e805a1e2bf4ada173",
+        "photoUrl": null,
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 3,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Claude Code"
+            ]
+          },
+          {
+            "qid": "qt1",
+            "value": null,
+            "text": "Switched from Copilot CLI in September and never looked back.",
+            "options": null
+          }
+        ]
+      },
+      {
+        "name": "Dan Wright",
+        "personKey": "84ccb54bb23d01e122ab0d7f4953536eb23a9e078974231397ee17d014e41814",
+        "photoUrl": null,
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 2,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Claude Code"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "Eve Moreau",
+        "personKey": "e14b16e731ccdb1a29d79b9a77c65752cdafaa15cde6f4f984ca184fbd387a09",
+        "photoUrl": null,
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 3,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 3,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Gemini CLI"
+            ]
+          },
+          {
+            "qid": "qt1",
+            "value": null,
+            "text": "Gemini CLI is free and good enough for scripts.",
+            "options": null
+          }
+        ]
+      },
+      {
+        "name": "Finn O'Brien",
+        "personKey": "ed6dfc2d38a334ee7e40c0bf4ff973545cca86ec5e42a098bdd91b742f773739",
+        "photoUrl": null,
+        "numericResponses": [],
+        "textResponses": [],
+        "averageScore": null,
+        "responseCount": 2,
+        "flags": [],
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 5,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Claude Code"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "blockers": {
+    "people": [
+      {
+        "respondent": "Dan Wright",
+        "personKey": "84ccb54bb23d01e122ab0d7f4953536eb23a9e078974231397ee17d014e41814",
+        "blockedBy": "Adam",
+        "severity": "high",
+        "severityLabel": "Blocked for more than a day",
+        "answer": "Yes - for more than a day",
+        "detail": "Waiting on access to the client repo for 3 days.",
+        "photoUrl": null
+      }
+    ],
+    "needsReview": [
+      {
+        "respondent": "Eve Moreau",
+        "personKey": "e14b16e731ccdb1a29d79b9a77c65752cdafaa15cde6f4f984ca184fbd387a09",
+        "answer": "No, but the build server was slow most of the week.",
+        "detail": ""
+      }
+    ]
+  }
+}

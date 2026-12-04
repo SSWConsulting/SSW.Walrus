@@ -10,7 +10,10 @@ param location string
 @description('Cost category tag')
 param costCategoryTag object
 
-var identityName = 'id-${project}-${environment}'
+@description('Identity name (default: the job / Logic App identity, id-{project}-{env})')
+param name string = 'id-${project}-${environment}'
+
+var identityName = name
 
 resource managedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: identityName

@@ -90,6 +90,19 @@ module managedIdentity 'modules/managedIdentity.bicep' = {
   }
 }
 
+// 1b. The portal's own identity: read-only (reports + data containers, the session-key secret).
+// The job / Logic App identity above keeps write access everywhere.
+module portalIdentity 'modules/managedIdentity.bicep' = {
+  name: 'provision-portal-identity-${suffix}'
+  params: {
+    project: project
+    environment: environment
+    location: location
+    costCategoryTag: costCategoryTag
+    name: 'id-${project}-portal-${environment}'
+  }
+}
+
 // 2. Key Vault
 module keyVault 'modules/keyVault.bicep' = {
   name: 'provision-keyvault-${suffix}'
@@ -110,6 +123,15 @@ module keyVaultRoleAssignment 'modules/keyVaultRoleAssignment.bicep' = {
   }
 }
 
+// 3b. Portal identity -> KV Secrets User (it reads portal-session-key)
+module portalKeyVaultRoleAssignment 'modules/keyVaultRoleAssignment.bicep' = {
+  name: 'provision-keyvault-role-portal-${suffix}'
+  params: {
+    keyVaultName: keyVault.outputs.name
+    principalId: portalIdentity.outputs.principalId
+  }
+}
+
 // 4a. Storage (survey-inbox + survey-results blobs; Logic App <-> container bridge)
 module storage 'modules/storage.bicep' = {
   name: 'provision-storage-${suffix}'
@@ -122,7 +144,7 @@ module storage 'modules/storage.bicep' = {
   }
 }
 
-// 4b. Dashboard Storage (private reports container; $web keeps only old-link redirects)
+// 4b. Dashboard Storage (private reports, raw and data containers; $web keeps only old-link redirects)
 module dashboardStorage 'modules/dashboardStorage.bicep' = {
   name: 'provision-dashboard-storage-${suffix}'
   params: {
@@ -131,6 +153,7 @@ module dashboardStorage 'modules/dashboardStorage.bicep' = {
     location: location
     costCategoryTag: costCategoryTag
     managedIdentityPrincipalId: managedIdentity.outputs.principalId
+    portalPrincipalId: portalIdentity.outputs.principalId
   }
 }
 
@@ -171,18 +194,19 @@ module portal 'modules/portal.bicep' = {
     environment: environment
     location: location
     costCategoryTag: costCategoryTag
-    managedIdentityId: managedIdentity.outputs.id
-    managedIdentityClientId: managedIdentity.outputs.clientId
+    managedIdentityId: portalIdentity.outputs.id
+    managedIdentityClientId: portalIdentity.outputs.clientId
     keyVaultUrl: keyVault.outputs.keyVaultUrl
     dashboardStorageAccountName: dashboardStorage.outputs.name
     dashboardContainer: dashboardStorage.outputs.reportsContainer
+    dataContainer: dashboardStorage.outputs.dataContainer
     portalOrigin: effectivePortalOrigin
     identityServerIssuer: identityServerIssuer
     oidcClientId: portalOidcClientId
     logAnalyticsWorkspaceId: monitoring.outputs.id
   }
   dependsOn: [
-    keyVaultRoleAssignment
+    portalKeyVaultRoleAssignment
   ]
 }
 
@@ -203,6 +227,8 @@ module containerApp 'modules/containerApp.bicep' = {
     storageAccountName: storage.outputs.name
     dashboardStorageAccountName: dashboardStorage.outputs.name
     dashboardContainer: dashboardStorage.outputs.reportsContainer
+    dataContainer: dashboardStorage.outputs.dataContainer
+    rawContainer: dashboardStorage.outputs.rawContainer
     dashboardBaseUrl: portal.outputs.host
     walkthroughVoiceId: walkthroughVoiceId
     recapEnabled: recapEnabled
@@ -249,6 +275,7 @@ module logicApp 'modules/logicApp.bicep' = {
 
 // Outputs
 output managedIdentityClientId string = managedIdentity.outputs.clientId
+output portalIdentityClientId string = portalIdentity.outputs.clientId
 output keyVaultName string = keyVault.outputs.name
 output keyVaultUrl string = keyVault.outputs.keyVaultUrl
 output storageAccountName string = storage.outputs.name

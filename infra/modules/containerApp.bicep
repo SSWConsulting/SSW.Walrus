@@ -37,6 +37,12 @@ param dashboardStorageAccountName string
 @description('Private container the dashboards are uploaded to')
 param dashboardContainer string
 
+@description('Private container each week\'s structured data + walrus.db are stored in')
+param dataContainer string
+
+@description('Private container the raw survey exports are kept in (job only)')
+param rawContainer string
+
 @description('Walrus portal host the dashboard links point at, e.g. app-walrus-portal-staging.azurewebsites.net')
 param dashboardBaseUrl string
 
@@ -135,6 +141,15 @@ resource containerAppJob 'Microsoft.App/jobs@2023-11-02-preview' = {
             {
               name: 'DASHBOARD_BASE_URL'
               value: dashboardBaseUrl
+            }
+            // Cross-survey history (processor.js stores each week, then rebuilds walrus.db)
+            {
+              name: 'DATA_CONTAINER'
+              value: dataContainer
+            }
+            {
+              name: 'RAW_CONTAINER'
+              value: rawContainer
             }
             // Recap walkthrough voice (record-walkthrough skill). The ElevenLabs
             // key itself comes from Key Vault (secret elevenlabs-api-key); these

@@ -26,7 +26,7 @@ function shell(title, body, user) {
 <link rel="stylesheet" href="/portal.css">
 </head>
 <body>
-<header class="topbar"><a href="/" class="brand"><span class="walrus-mark" aria-hidden="true">${WALRUS_SVG}</span><span class="brand-text"><span class="brand-name">Walrus</span><span class="brand-sub">Survey Intelligence</span></span></a>${account}</header>
+<header class="topbar"><a href="/" class="brand"><img class="brand-ssw" src="/ssw-logo.png" alt="SSW"><span class="brand-divider" aria-hidden="true"></span><span class="walrus-mark" aria-hidden="true">${WALRUS_SVG}</span><span class="brand-text"><span class="brand-name">Walrus</span><span class="brand-sub">Survey Intelligence</span></span></a>${account}</header>
 <main>${body}</main>
 <script src="/walrus.js" defer></script>
 </body>

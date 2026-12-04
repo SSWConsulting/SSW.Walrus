@@ -139,3 +139,13 @@ test('portal gets DATA_CONTAINER', skipNoAz, () => {
   // Brady's monitoring stays wired to the portal
   assert.ok(inner('provision-portal').some((r) => r.type === 'Microsoft.Insights/diagnosticSettings'));
 });
+
+test('the job replica outlives phase 1 + phase 2 + the history step with slack', skipNoAz, () => {
+  const job = inner('provision-container-app').find((r) => r.type === 'Microsoft.App/jobs');
+  // processor.js budgets: PHASE1 45 min, PHASE2 25 min, HISTORY 15 min; +10 min for Key
+  // Vault, the download and writing the result, so the email still goes on the worst run
+  const lib = require('../processor-lib');
+  const needed = (45 + 25 + 10) * 60 + lib.HISTORY_TIMEOUT_MS / 1000;
+  assert.ok(job.properties.configuration.replicaTimeout >= needed,
+    `replicaTimeout ${job.properties.configuration.replicaTimeout}s < ${needed}s`);
+});

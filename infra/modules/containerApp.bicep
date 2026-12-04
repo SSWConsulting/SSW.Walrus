@@ -87,10 +87,12 @@ resource containerAppJob 'Microsoft.App/jobs@2023-11-02-preview' = {
     environmentId: containerAppEnvironment.id
     configuration: {
       triggerType: 'Manual'
-      // Must exceed processor.js PHASE1_TIMEOUT_MS + PHASE2_TIMEOUT_MS (45+25min)
-      // so a phase-1 hang leaves room for the dashboard phase before the replica
-      // is SIGTERM'd. Normal runs finish in ~15min (rendering is script-driven).
-      replicaTimeout: 5400
+      // Must exceed processor.js PHASE1_TIMEOUT_MS + PHASE2_TIMEOUT_MS +
+      // HISTORY_TIMEOUT_MS (45+25+15 min) with room to write the result, so a
+      // phase-1 hang still leaves time for the dashboard phase, the history step
+      // and the email before the replica is SIGTERM'd. The Logic App waits up to
+      // 140 min. Normal runs finish in ~15min (rendering is script-driven).
+      replicaTimeout: 6000
       replicaRetryLimit: 0
       manualTriggerConfig: {
         parallelism: 1

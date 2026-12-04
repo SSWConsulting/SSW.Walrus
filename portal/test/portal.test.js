@@ -224,6 +224,13 @@ test('a dashboard can ask who is signed in', () => withServer({}, async (port) =
   assert.equal(anon.headers.location, undefined);
 }));
 
+test('the portal walrus mark is the same file as the dashboards', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const portal = await readFile(new URL('../public/walrus-logo.svg', import.meta.url), 'utf8');
+  const dashboards = await readFile(new URL('../../templates/assets/walrus-logo.svg', import.meta.url), 'utf8');
+  assert.equal(portal, dashboards, 'copy templates/assets/walrus-logo.svg to portal/public/');
+});
+
 test('config rejects unsafe settings', () => {
   const base = { PORTAL_ORIGIN: 'https://walrus.example.com', DASHBOARD_STORAGE_ACCOUNT: 'sawalrustestweb', PORTAL_SESSION_KEY: KEY.toString('base64') };
   assert.equal(loadConfig(base).clientId, 'ssw-walrus-portal');

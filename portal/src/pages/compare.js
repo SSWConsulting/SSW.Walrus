@@ -103,7 +103,8 @@ export const notFound = (title, message, user, active) => ({
 
 export const page = (title, body, user, active) => ({ status: 200, html: shell(title, body, user, { styles: STYLES, active, wide: true }) });
 
-export const questionTitle = (q) => q.summary || q.text;
+// A form header often carries the rule's URL; as a title it is noise and too long to wrap.
+export const questionTitle = (q) => q.summary || String(q.text || '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim();
 
 const BASIS = {
   'rule-url': 'Matched because every week rates the same SSW rule.',

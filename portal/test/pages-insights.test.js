@@ -441,3 +441,18 @@ test('a multi-select N/A pick is dropped but the person still counts for their r
   assert.equal(d.leftOut, 1);
   assert.deepEqual(d.rows.map((r) => r.percent), [50, 50]);
 });
+
+test('a question title without a summary drops the URLs a form header carries', async () => {
+  const { questionTitle } = await import('../src/pages/compare.js');
+  assert.equal(
+    questionTitle({ summary: null, text: 'Read the rule and give it a rating Do you have a design system? https://www.ssw.com.au/rules/do-you-have-a-design-system Feedback on rules is encouraged.' }),
+    'Read the rule and give it a rating Do you have a design system? Feedback on rules is encouraged.',
+  );
+  assert.equal(questionTitle({ summary: 'Rating of the rule', text: 'x https://a.b/c' }), 'Rating of the rule');
+});
+
+test('compare cards wrap a long word inside the card', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../public/assets/portal-pages.css', import.meta.url), 'utf8');
+  assert.match(css, /\.card h2, \.card h3 \{[^}]*overflow-wrap: anywhere/);
+});

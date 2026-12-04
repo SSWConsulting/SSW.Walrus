@@ -6,6 +6,7 @@ parse is skipped, never raised. Tests pass a fake `runner`; no real call is made
 import json
 import re
 import subprocess
+import tempfile
 
 CALL_TIMEOUT_S = 300
 
@@ -15,9 +16,12 @@ class AIUnavailable(Exception):
 
 
 def subprocess_runner(args, prompt, timeout=CALL_TIMEOUT_S):
-    """Run the CLI with the prompt on stdin; return its stdout."""
+    """Run the CLI with the prompt on stdin; return its stdout. It runs from the
+    temp folder so no project CLAUDE.md (the survey-analysis instructions) is
+    loaded into a labelling call."""
     try:
-        proc = subprocess.run(args, input=prompt, capture_output=True, text=True, timeout=timeout)
+        proc = subprocess.run(args, input=prompt, capture_output=True, text=True, timeout=timeout,
+                              cwd=tempfile.gettempdir())
     except FileNotFoundError as e:
         raise AIUnavailable(f"{args[0]} not found") from e
     except subprocess.TimeoutExpired as e:

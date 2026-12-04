@@ -12,7 +12,16 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from warehouse_enrich import candidates, claude, gate  # noqa: E402
+import importlib.util  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+
+from warehouse_enrich import candidates, claude, gate, tags  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CLI = os.path.join(HERE, "enrich-warehouse.py")
+FIXTURE = os.path.join(HERE, "fixtures", "enrich")
 
 RULE = "https://www.ssw.com.au/rules/ai-cli-tools"
 
@@ -310,6 +319,218 @@ def test_saves_after_every_batch():
     gate.judge_pairs(pairs, {}, claude.Claude(runner=FakeRunner(_all_same)),
                      on_batch=lambda d: saved.append(len(d)))
     assert saved == [40, 45], saved
+
+
+# ---------------------------------------------------------------- Task 3.3
+
+W = "2026-01-09-ctf-ai-cli-tools"
+
+
+def tag_week_doc():
+    return {
+        "metadata": {"topic": "AI CLI tools"},
+        "context": {"rule": {"url": RULE, "title": "Do you use AI CLI tools?"}, "questions": [
+            ctxq("q1", "rating", "Read the rule and rate it"),
+            ctxq("q2", "single-select", "Which CLI?", ["Claude Code", "Copilot CLI"]),
+            ctxq("qt1", "free-text", "How do you use AI CLI tools?"),
+        ]},
+        "people": {"respondents": [
+            {"name": "Alex Example", "personKey": "k-alex", "answers": [
+                {"qid": "q1", "value": 4, "text": None, "options": None},
+                {"qid": "q2", "value": None, "text": None, "options": ["Claude Code"]},
+                {"qid": "qt1", "value": None, "text": "Scaffolding Aspire apps and Bicep files", "options": None}]},
+            {"name": "Blair Sample", "personKey": "k-blair", "answers": [
+                {"qid": "qt1", "value": None, "text": "N/A", "options": None}]},
+            {"name": "Casey Placeholder", "personKey": "k-casey", "answers": [
+                {"qid": "qt1", "value": None, "text": "Reviewing pull requests with Claude Code", "options": None}]},
+        ]},
+    }
+
+
+def _ids_in(prompt):
+    return re.findall(r'"id":\s*"(a\d+)"', prompt)
+
+
+def _tag_reply(tags_by_text):
+    """Answer each prompt item whose text contains a known phrase."""
+    def reply(prompt):
+        items = json.loads(prompt[prompt.index("ITEMS:") + len("ITEMS:"):])
+        out = []
+        for it in items:
+            for phrase, t in tags_by_text.items():
+                if phrase in it["text"]:
+                    out.append({"id": it["id"], "tags": t})
+        return out
+    return reply
+
+
+def test_tags_title_case_max_3():
+    assert tags.clean_tags(["aspire", "  dotnet   aspire ", "GitHub Copilot", "bicep"]) == [
+        "Aspire", "Dotnet Aspire", "GitHub Copilot"]
+    assert tags.clean_tags(["AI", "ai", "x" * 41, 7, None, "", "azure devOps"]) == ["AI", "Azure DevOps"]
+    assert tags.clean_tags("Aspire") == []          # not a list -> nothing
+    doc = {"version": 1, "answers": {}, "weekTopics": {}}
+    runner = FakeRunner(_tag_reply({"Aspire": ["aspire", "bicep", "azure", "github actions"],
+                                    "pull requests": ["code review", "claude code"]}))
+    tags.tag_week(W, tag_week_doc(), doc, claude.Claude(runner=runner))
+    assert doc["answers"][f"{W}/qt1/k-alex"] == ["Aspire", "Bicep", "Azure"], doc
+    assert doc["answers"][f"{W}/qt1/k-casey"] == ["Code Review", "Claude Code"], doc
+
+
+def test_tags_only_for_free_text_answers():
+    doc = {"version": 1, "answers": {}, "weekTopics": {}}
+    runner = FakeRunner(_tag_reply({"Aspire": ["Aspire"], "pull requests": ["Code Review"]}))
+    tags.tag_week(W, tag_week_doc(), doc, claude.Claude(runner=runner))
+    assert len(runner.prompts) == 1                  # one call for the whole week
+    sent = json.loads(runner.prompts[0][runner.prompts[0].index("ITEMS:") + 6:])
+    texts = sorted(i["text"] for i in sent)
+    # the ratings, the choice and the "N/A" filler are never sent
+    assert texts == ["Reviewing pull requests with Claude Code", "Scaffolding Aspire apps and Bicep files"], texts
+    assert all(k.split("/")[1] == "qt1" for k in doc["answers"]), doc["answers"]
+    # the AI only ever sees answer text and short ids, never names or person keys
+    assert "Alex" not in runner.prompts[0] and "k-alex" not in runner.prompts[0]
+
+
+def test_existing_tags_not_resent():
+    doc = {"version": 1, "answers": {f"{W}/qt1/k-alex": ["Aspire"]}, "weekTopics": {}}
+    runner = FakeRunner(_tag_reply({"pull requests": ["Code Review"]}))
+    tags.tag_week(W, tag_week_doc(), doc, claude.Claude(runner=runner))
+    sent = json.loads(runner.prompts[0][runner.prompts[0].index("ITEMS:") + 6:])
+    assert [i["text"] for i in sent] == ["Reviewing pull requests with Claude Code"], sent
+    assert doc["answers"][f"{W}/qt1/k-alex"] == ["Aspire"]
+    assert doc["answers"][f"{W}/qt1/k-casey"] == ["Code Review"]
+    # everything tagged -> no call at all
+    tags.tag_week(W, tag_week_doc(), doc, claude.Claude(runner=runner))
+    assert len(runner.prompts) == 1
+    # an answer the AI left out is asked again next run; an empty list is an answer
+    doc = {"version": 1, "answers": {}, "weekTopics": {}}
+    runner = FakeRunner(lambda p: [{"id": _ids_in(p)[0], "tags": []}])
+    tags.tag_week(W, tag_week_doc(), doc, claude.Claude(runner=runner))
+    assert list(doc["answers"].values()) == [[]], doc
+    tags.tag_week(W, tag_week_doc(), doc, claude.Claude(runner=runner))
+    assert len(_ids_in(runner.prompts[1])) == 1
+
+
+def test_week_topics_from_topic_and_rule_title():
+    assert tags.week_topics(tag_week_doc()) == ["AI CLI tools", "Do you use AI CLI tools?"]
+    no_rule = dict(tag_week_doc(), context={"rule": None, "questions": []})
+    assert tags.week_topics(no_rule) == ["AI CLI tools"]
+    # set even when the AI is unavailable
+    doc = {"version": 1, "answers": {}, "weekTopics": {}}
+    tags.tag_week(W, tag_week_doc(), doc, claude.Claude(runner=claude.subprocess_runner,
+                                                        command="walrus-no-such-claude-binary"))
+    assert doc["weekTopics"][W] == ["AI CLI tools", "Do you use AI CLI tools?"]
+    assert doc["answers"] == {}
+    # the AI's short labels for the topic itself are added (so a tag that is the
+    # week's own subject is never reported as a topic gap)
+    doc = {"version": 1, "answers": {}, "weekTopics": {}}
+
+    def reply(prompt):
+        return [{"id": "topic", "tags": ["ai cli tools", "Claude Code"]}]
+    tags.tag_week(W, tag_week_doc(), doc, claude.Claude(runner=FakeRunner(reply)))
+    assert doc["weekTopics"][W] == ["AI CLI tools", "Do you use AI CLI tools?", "Claude Code"], doc
+
+
+def _load_cli():
+    spec = importlib.util.spec_from_file_location("enrich_cli", CLI)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _fixture_copy():
+    d = tempfile.mkdtemp(prefix="walrus-enrich-")
+    shutil.copytree(os.path.join(FIXTURE, "weeks"), os.path.join(d, "weeks"))
+    return d
+
+
+def _fixture_reply(prompt):
+    if "ITEMS:" in prompt:
+        items = json.loads(prompt[prompt.index("ITEMS:") + 6:])
+        return [{"id": i["id"], "tags": ["Bicep"] if "Bicep" in i.get("text", "") else ["Claude Code"]}
+                for i in items]
+    return _pair_reply(prompt)
+
+
+def _pair_reply(prompt):
+    return [{"pair": k, "same": True, "reason": "both ask which AI CLI tool people use most"}
+            for k in re.findall(r"- pair: (\S+)", prompt)]
+
+
+def test_cli_run_writes_contract_files_and_caches():
+    cli = _load_cli()
+    d = _fixture_copy()
+    try:
+        runner = FakeRunner(_fixture_reply)
+        summary = cli.run(d, claude.Claude(runner=runner), log=lambda m: None)
+        groups = json.load(open(os.path.join(d, "derived", "question-groups.json")))
+        tagdoc = json.load(open(os.path.join(d, "derived", "topic-tags.json")))
+        assert groups["version"] == 1 and tagdoc["version"] == 1
+        got = sorted((g["basis"], [(m["weekId"], m["qid"]) for m in g["members"]])
+                     for g in groups["groups"].values())
+        w1, w2 = "2026-01-09-ctf-ai-cli-tools", "2026-03-06-ctf-ai-cli-tools-revisited"
+        assert got == [("ai+options", [(w1, "q2"), (w2, "q2")]),
+                       ("rule-url", [(w1, "q1"), (w2, "q1")])], got
+        key = f"{w1}/q2|{w2}/q2"
+        assert groups["decisions"][key]["same"] is True and groups["decisions"][key]["gate"] == "pass"
+        # 4 real free-text answers (two are "N/A"/"none" filler); 1 pair call + 2 week calls
+        assert len(tagdoc["answers"]) == 4, tagdoc["answers"]
+        assert all(re.fullmatch(r"[^/]+/qt1/[^/]+", k) for k in tagdoc["answers"])
+        assert set(tagdoc["weekTopics"]) == {w1, w2}
+        assert len(runner.prompts) == 3, len(runner.prompts)
+        assert summary["aiCalls"] == 3
+        # second run: everything cached -> no AI call, same files
+        before = (open(os.path.join(d, "derived", "question-groups.json")).read(),
+                  open(os.path.join(d, "derived", "topic-tags.json")).read())
+        cli.run(d, claude.Claude(runner=FakeRunner(lambda p: (_ for _ in ()).throw(AssertionError("called")))),
+                log=lambda m: None)
+        after = (open(os.path.join(d, "derived", "question-groups.json")).read(),
+                 open(os.path.join(d, "derived", "topic-tags.json")).read())
+        assert before == after
+    finally:
+        shutil.rmtree(d)
+
+
+def test_cli_exits_0_without_claude():
+    d = _fixture_copy()
+    try:
+        # an empty PATH: `claude` cannot be found, so no real AI call can happen
+        out = subprocess.run([sys.executable, CLI, d, "--max-calls", "5"],
+                             capture_output=True, text=True, env={"PATH": "/nonexistent"})
+        assert out.returncode == 0, out.stderr
+        assert "AI unavailable" in out.stderr, out.stderr
+        groups = json.load(open(os.path.join(d, "derived", "question-groups.json")))
+        # the rule-url group needs no AI; the AI-judged one is not made
+        assert [g["basis"] for g in groups["groups"].values()] == ["rule-url"], groups
+        tagdoc = json.load(open(os.path.join(d, "derived", "topic-tags.json")))
+        assert tagdoc["answers"] == {} and len(tagdoc["weekTopics"]) == 2
+    finally:
+        shutil.rmtree(d)
+
+
+def test_cli_survives_corrupt_cache_and_bad_week():
+    cli = _load_cli()
+    d = _fixture_copy()
+    try:
+        os.makedirs(os.path.join(d, "derived"))
+        open(os.path.join(d, "derived", "question-groups.json"), "w").write("{not json")
+        bad = os.path.join(d, "weeks", "2026-05-01-broken")
+        os.makedirs(bad)
+        open(os.path.join(bad, "consolidated.json"), "w").write("[]")
+        msgs = []
+        cli.run(d, claude.Claude(runner=FakeRunner(_fixture_reply)), log=msgs.append)
+        groups = json.load(open(os.path.join(d, "derived", "question-groups.json")))
+        assert len(groups["groups"]) == 2
+        assert any("question-groups.json" in m for m in msgs), msgs
+    finally:
+        shutil.rmtree(d)
+
+
+def test_claude_runs_outside_the_repo():
+    # The repo's CLAUDE.md is survey-analysis instructions; a labelling call must
+    # not load it, so the CLI runs from a neutral folder.
+    out = claude.subprocess_runner(["pwd"], "")
+    assert not os.path.realpath(out.strip()).startswith(os.path.realpath(os.path.dirname(HERE))), out
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]

@@ -258,7 +258,12 @@ redirects to the custom domain.
 ### Moving the old public dashboards
 
 `scripts/migrate-dashboards.js` moves the dashboards that were published to `$web` before
-the portal existed. Each step changes nothing without its flag:
+the portal existed. The usual way to run it is the GitHub Action **Migrate old dashboards**
+(mode `plan`, `copy` or `copy-and-replace`). It runs as the deploy identity, so nobody needs a
+blob data role. Run `copy` first, check the dashboards on the portal, then `copy-and-replace`.
+
+From a terminal (needs Storage Blob Data Contributor on the account). Each step changes
+nothing without its flag:
 
 ```bash
 node scripts/migrate-dashboards.js --account sawalrus<env>web --portal-origin https://<portal>            # plan

@@ -212,7 +212,7 @@ module logicAppConnections 'modules/logicAppConnections.bicep' = if (deployConne
   }
 }
 
-// 8. Logic App (Mon 8am: SharePoint -> blob -> job -> email) + failed-run alert
+// 8. Logic Apps: run one week (SharePoint -> blob -> job -> email) + the Mon 8am schedule + failed-run alerts
 module logicApp 'modules/logicApp.bicep' = {
   name: 'provision-logic-app-${suffix}'
   params: {
@@ -246,5 +246,6 @@ output portalAppName string = portal.outputs.name
 output portalOrigin string = effectivePortalOrigin
 output containerAppJobName string = containerApp.outputs.jobName
 output logicAppName string = logicApp.outputs.name
+output logicAppRunName string = logicApp.outputs.runWorkflowName
 output acrLoginServer string = containerRegistry.outputs.loginServer
 output acrName string = containerRegistry.outputs.name

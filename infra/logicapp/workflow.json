@@ -38,27 +38,32 @@
     }
   },
   "triggers": {
-    "Weekly": {
-      "type": "Recurrence",
-      "recurrence": {
-        "frequency": "Week",
-        "interval": 1,
-        "schedule": {
-          "weekDays": [
-            "Monday"
-          ],
-          "hours": [
-            "8"
-          ],
-          "minutes": [
-            0
+    "manual": {
+      "type": "Request",
+      "kind": "Http",
+      "inputs": {
+        "method": "POST",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            "email": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "date"
           ]
-        },
-        "timeZone": "AUS Eastern Standard Time"
+        }
       },
+      "operationOptions": "EnableSchemaValidation",
       "runtimeConfiguration": {
         "concurrency": {
-          "runs": 1
+          "runs": 1,
+          "maximumWaitingRuns": 20
         }
       }
     }
@@ -66,7 +71,7 @@
   "actions": {
     "Survey_date": {
       "type": "Compose",
-      "inputs": "@formatDateTime(addDays(convertFromUtc(utcNow(), 'AUS Eastern Standard Time'), mul(-1, mod(add(dayOfWeek(convertFromUtc(utcNow(), 'AUS Eastern Standard Time')), 2), 7))), 'yyyy-MM-dd')",
+      "inputs": "@triggerBody()?['date']",
       "runAfter": {}
     },
     "Get_folder": {
@@ -178,6 +183,12 @@
                     "equals": [
                       "@outputs('Check_done')?['statusCode']",
                       200
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@equals(triggerBody()?['email'], true)",
+                      true
                     ]
                   }
                 ]
@@ -412,76 +423,92 @@
                           ]
                         },
                         "actions": {
-                          "Send_result_email": {
-                            "type": "ApiConnection",
-                            "inputs": {
-                              "host": {
-                                "connection": {
-                                  "name": "@parameters('$connections')['office365']['connectionId']"
+                          "Email_requested": {
+                            "type": "If",
+                            "expression": {
+                              "and": [
+                                {
+                                  "equals": [
+                                    "@equals(triggerBody()?['email'], true)",
+                                    true
+                                  ]
+                                }
+                              ]
+                            },
+                            "runAfter": {},
+                            "actions": {
+                              "Send_result_email": {
+                                "type": "ApiConnection",
+                                "inputs": {
+                                  "host": {
+                                    "connection": {
+                                      "name": "@parameters('$connections')['office365']['connectionId']"
+                                    }
+                                  },
+                                  "method": "post",
+                                  "path": "/v2/Mail",
+                                  "body": {
+                                    "To": "@{join(parameters('resultTo'), ';')}",
+                                    "Bcc": "@{join(parameters('resultBcc'), ';')}",
+                                    "Subject": "Survey results: @{body('Get_result')?['topic']}",
+                                    "Body": "@{body('Get_result')?['emailHtml']}",
+                                    "Importance": "Normal"
+                                  }
+                                },
+                                "runAfter": {}
+                              },
+                              "Mark_done": {
+                                "type": "Http",
+                                "inputs": {
+                                  "method": "PUT",
+                                  "uri": "https://@{parameters('storageAccount')}.blob.core.windows.net/survey-results/@{encodeUriComponent(outputs('Done_blob'))}",
+                                  "headers": {
+                                    "x-ms-blob-type": "BlockBlob",
+                                    "x-ms-version": "2023-11-03",
+                                    "Content-Type": "application/json"
+                                  },
+                                  "body": {
+                                    "fileName": "@items('For_each')?['Name']",
+                                    "dashboardUrl": "@body('Get_result')?['dashboardUrl']",
+                                    "run": "@workflow().run.name",
+                                    "processedAt": "@utcNow()"
+                                  },
+                                  "authentication": {
+                                    "type": "ManagedServiceIdentity",
+                                    "identity": "@parameters('identityId')",
+                                    "audience": "https://storage.azure.com/"
+                                  }
+                                },
+                                "runAfter": {
+                                  "Send_result_email": [
+                                    "Succeeded"
+                                  ]
                                 }
                               },
-                              "method": "post",
-                              "path": "/v2/Mail",
-                              "body": {
-                                "To": "@{join(parameters('resultTo'), ';')}",
-                                "Bcc": "@{join(parameters('resultBcc'), ';')}",
-                                "Subject": "Survey results: @{body('Get_result')?['topic']}",
-                                "Body": "@{body('Get_result')?['emailHtml']}",
-                                "Importance": "Normal"
-                              }
-                            },
-                            "runAfter": {}
-                          },
-                          "Mark_done": {
-                            "type": "Http",
-                            "inputs": {
-                              "method": "PUT",
-                              "uri": "https://@{parameters('storageAccount')}.blob.core.windows.net/survey-results/@{encodeUriComponent(outputs('Done_blob'))}",
-                              "headers": {
-                                "x-ms-blob-type": "BlockBlob",
-                                "x-ms-version": "2023-11-03",
-                                "Content-Type": "application/json"
-                              },
-                              "body": {
-                                "fileName": "@items('For_each')?['Name']",
-                                "dashboardUrl": "@body('Get_result')?['dashboardUrl']",
-                                "run": "@workflow().run.name",
-                                "processedAt": "@utcNow()"
-                              },
-                              "authentication": {
-                                "type": "ManagedServiceIdentity",
-                                "identity": "@parameters('identityId')",
-                                "audience": "https://storage.azure.com/"
-                              }
-                            },
-                            "runAfter": {
-                              "Send_result_email": [
-                                "Succeeded"
-                              ]
-                            }
-                          },
-                          "Send_mark_done_alert": {
-                            "type": "ApiConnection",
-                            "inputs": {
-                              "host": {
-                                "connection": {
-                                  "name": "@parameters('$connections')['office365']['connectionId']"
+                              "Send_mark_done_alert": {
+                                "type": "ApiConnection",
+                                "inputs": {
+                                  "host": {
+                                    "connection": {
+                                      "name": "@parameters('$connections')['office365']['connectionId']"
+                                    }
+                                  },
+                                  "method": "post",
+                                  "path": "/v2/Mail",
+                                  "body": {
+                                    "To": "@{join(parameters('alertTo'), ';')}",
+                                    "Subject": "Walrus report sent, but not marked done: @{items('For_each')?['Name']}",
+                                    "Body": "<p>The report for <b>@{items('For_each')?['Name']}</b> was emailed, but writing its done marker (survey-results/@{outputs('Done_blob')}) failed.</p><p><b>Don't re-run this week with email</b>, or the report will be re-sent.</p><p>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)</p>",
+                                    "Importance": "High"
+                                  }
+                                },
+                                "runAfter": {
+                                  "Mark_done": [
+                                    "Failed",
+                                    "TimedOut"
+                                  ]
                                 }
-                              },
-                              "method": "post",
-                              "path": "/v2/Mail",
-                              "body": {
-                                "To": "@{join(parameters('alertTo'), ';')}",
-                                "Subject": "Walrus report sent, but not marked done: @{items('For_each')?['Name']}",
-                                "Body": "<p>The report for <b>@{items('For_each')?['Name']}</b> was emailed, but writing its done marker (survey-results/@{outputs('Done_blob')}) failed.</p><p><b>Don't run the trigger by hand again this week</b>, or the report will be re-sent.</p><p>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)</p>",
-                                "Importance": "High"
                               }
-                            },
-                            "runAfter": {
-                              "Mark_done": [
-                                "Failed",
-                                "TimedOut"
-                              ]
                             }
                           }
                         },
@@ -500,7 +527,7 @@
                                 "body": {
                                   "To": "@{join(parameters('alertTo'), ';')}",
                                   "Subject": "Walrus run failed: @{items('For_each')?['Name']}",
-                                  "Body": "<p>The weekly Walrus run did not produce a report for <b>@{items('For_each')?['Name']}</b>. Fix the cause, then run the trigger by hand before Friday to retry. A manual run picks up the same file.</p><p>Job status: @{body('Get_execution')?['properties']?['status']}<br>Error: @{coalesce(body('Get_result')?['error'], 'none reported (the dashboard was not deployed)')}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
+                                  "Body": "<p>The Walrus run did not produce a report for <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, date @{outputs('Survey_date')}). Tick <i>email</i> to send the report it missed.</p><p>Job status: @{body('Get_execution')?['properties']?['status']}<br>Error: @{coalesce(body('Get_result')?['error'], 'none reported (the dashboard was not deployed)')}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
                                   "Importance": "High"
                                 }
                               },
@@ -538,7 +565,7 @@
                       "body": {
                         "To": "@{join(parameters('alertTo'), ';')}",
                         "Subject": "Walrus run failed: @{items('For_each')?['Name']}",
-                        "Body": "<p>The weekly Walrus run failed while processing <b>@{items('For_each')?['Name']}</b>. Fix the cause, then run the trigger by hand before Friday to retry. A manual run picks up the same file.</p><p>Failed step: @{first(body('Failed_steps'))?['name']}<br>Detail: @{first(body('Failed_steps'))?['error']?['message']}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
+                        "Body": "<p>The Walrus run failed while processing <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, date @{outputs('Survey_date')}). Tick <i>email</i> to send the report it missed.</p><p>Failed step: @{first(body('Failed_steps'))?['name']}<br>Detail: @{first(body('Failed_steps'))?['error']?['message']}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
                         "Importance": "High"
                       }
                     },
@@ -575,7 +602,7 @@
               "body": {
                 "To": "@{join(parameters('alertTo'), ';')}",
                 "Subject": "No survey file found for Friday @{outputs('Survey_date')}",
-                "Body": "<p>Walrus found no .csv or .xlsx starting with <b>@{outputs('Survey_date')}</b> in @{parameters('folderPath')}, so no report was produced. If there was a CTF that Friday, check the export's name starts with the date, then run the Logic App's trigger by hand.</p>",
+                "Body": "<p>Walrus found no .csv or .xlsx starting with <b>@{outputs('Survey_date')}</b> in @{parameters('folderPath')}, so no report was produced. If there was a CTF that Friday, check the export's name starts with the date, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>).</p>",
                 "Importance": "Normal"
               }
             },

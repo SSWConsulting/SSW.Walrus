@@ -1,20 +1,27 @@
 # Logic App Setup
 
-The weekly run is one Consumption Logic App, `logic-walrus-{env}`, deployed by
-`infra/modules/logicApp.bicep` (workflow definition: `infra/logicapp/workflow.json`).
+The weekly run is two Consumption Logic Apps, deployed by `infra/modules/logicApp.bicep`:
+
+- `logic-walrus-{env}-run` processes **one week**, given its date
+  (`{"date": "2026-11-28", "email": true}`). Definition: `infra/logicapp/workflow.json`.
+- `logic-walrus-{env}` is the **Monday schedule**. It works out last Friday and calls the
+  run workflow with `email: true`. Definition: `infra/logicapp/weekly.json`.
+
 It needs **no Entra app registration and no admin consent**. SharePoint and Outlook
 go through managed API connections that someone authorises once. Calls to Azure
 (blob storage, starting the job) use the existing managed identity `id-walrus-{env}`.
 
 ```
-Mon 8am AEST ─ Logic App
+Mon 8am AEST ─ logic-walrus-{env}
    1. Work out last Friday's date (the CTF day), e.g. 2026-10-23
+   → logic-walrus-{env}-run with {date, email: true}
    2. List /Shared Documents/General on the SSW Free Lunch site and keep the
       .csv/.xlsx whose name starts with that date
-   3. For that file (skipped if survey-results/processed/{file}.json exists):
+   3. For that file (with email, skipped if survey-results/processed/{file}.json exists):
         PUT survey-inbox/{file}  →  start job-walrus-{env}  →  poll every 2 min
         →  read survey-results/{run}-{file}.json
-        →  success: email the report, write survey-results/processed/{file}.json
+        →  success: with email, email the report and write
+           survey-results/processed/{file}.json. Without email, nothing more.
         →  failure: email the alert list (no marker, so a re-run retries it)
    4. No file for that Friday: email "No survey file found for Friday {date}"
       to the alert list
@@ -62,22 +69,35 @@ authorised the Outlook connection.
 
 ## Running it by hand
 
-- **Run now:** Portal → `logic-walrus-{env}` → **Run trigger** → *Weekly*. Any day
-  works: it always picks the most recent Friday's export (on a Friday, that
-  day's).
-- **Retry after a failure:** fix the cause, then Run trigger before Friday. A
-  failed run writes no done marker, so it picks the same file up again.
+Use the GitHub Action **Re-run survey weeks** (Actions → *Re-run survey weeks* → Run
+workflow), or from a terminal:
+
+```bash
+gh workflow run rerun-survey-weeks.yml -f dates="2026-11-28 2026-11-21" -f email=false
+```
+
+- **dates:** one or more Fridays, `YYYY-MM-DD`. Each date picks the export whose name
+  starts with it, as the Monday run does. The runs queue and go one at a time
+  (each takes about 15-30 minutes).
+- **email off (default):** always processes the week, deploys its dashboard to the portal,
+  sends no email and writes no done marker. Use it to back-fill past weeks or to rebuild
+  a dashboard after a template change.
+- **email on:** the same as the Monday run. It sends the report and skips a week
+  that already has its done marker.
+
+Common cases:
+
+- **Retry after a failure:** fix the cause, then re-run that date with email on. A failed
+  run writes no done marker, so the report goes out.
 - **Re-send a report that already went out:** delete
-  `survey-results/processed/{file}.json` in the storage account, then Run trigger.
-- **An older week:** a run only ever picks the latest Friday. Process an older
-  export locally with `/process-survey`, which deploys the dashboard the same way.
-- **Staging** deploys with the workflow **Disabled** (`scheduleEnabled = false`), and
-  a disabled workflow can't be run by hand either. To test there, **Enable**, then
-  Run trigger, then **Disable** again. The next deploy disables it anyway.
+  `survey-results/processed/{file}.json` in the storage account, then re-run with email on.
+- **Run the schedule now:** Portal → `logic-walrus-{env}` → **Run trigger** → *Weekly*.
+  It always picks the most recent Friday (on a Friday, that day's).
+- **Staging** deploys the schedule **Disabled** (`scheduleEnabled = false`). The run
+  workflow stays enabled, so re-running a date works there too.
 - **Test without the live folder:** deploy with
   `sharePointFolderPath=/Shared Documents/General/Walrus-Test`, copy a past export
-  in and rename it so it starts with last Friday's date, run it, then deploy again
-  with the real path.
+  in, re-run its date, then deploy again with the real path.
 
 ## When an alert arrives
 

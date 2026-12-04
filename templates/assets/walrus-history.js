@@ -123,6 +123,15 @@
     return out.concat(Array.prototype.slice.call(node.querySelectorAll('[data-person]')));
   }
 
+  // The portal stores a name without the tag some exports add ("Jane Citizen [SSW]"),
+  // so try the name as written, then without the tag.
+  function personHref(people, name) {
+    var own = Object.prototype.hasOwnProperty;
+    if (own.call(people, name)) return people[name];
+    var plain = String(name || '').replace(/\s*\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+    return plain && own.call(people, plain) ? people[plain] : null;
+  }
+
   function linkNames(rootNode, people, doc) {
     if (!people || typeof people !== 'object') return 0;
     doc = doc || (rootNode && rootNode.ownerDocument) || root.document;
@@ -133,7 +142,7 @@
       if (!parent || node.getAttribute('data-person-linked') != null) return;
       if (parent.tagName === 'A') return;
       var name = node.getAttribute('data-person');
-      var href = Object.prototype.hasOwnProperty.call(people, name) ? people[name] : null;
+      var href = personHref(people, name);
       if (typeof href !== 'string' || !PERSON_HREF.test(href)) return;
       var a = doc.createElement('a');
       a.className = 'walrus-person-link' + (node.classList && node.classList.contains('avatar') ? ' walrus-person-link--face' : '');

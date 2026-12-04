@@ -149,3 +149,12 @@ test('the job replica outlives phase 1 + phase 2 + the history step with slack',
   assert.ok(job.properties.configuration.replicaTimeout >= needed,
     `replicaTimeout ${job.properties.configuration.replicaTimeout}s < ${needed}s`);
 });
+
+test('the portal check restarts the app once when the new identity\'s roles have not reached it yet', () => {
+  const deploy = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'azure-deploy.yml'), 'utf8');
+  const check = deploy.slice(deploy.indexOf('name: Check Walrus portal'));
+  // App Service resolves Key Vault references at start-up: a role granted moments earlier
+  // reaches the app only after a restart.
+  assert.match(check, /az webapp restart --resource-group "\$AZURE_RESOURCE_GROUP" --name "\$PORTAL_APP"/);
+  assert.ok(check.indexOf('az webapp restart') < check.indexOf('::error::'), 'restart before giving up');
+});

@@ -295,3 +295,11 @@ test('auDate turns YYYY-MM-DD into DD/MM/YYYY', () => {
   assert.equal(walrusHistory.auDate('2026-05-02'), '02/05/2026');
   assert.equal(walrusHistory.auDate('nonsense'), 'nonsense');
 });
+
+test('a name the export tagged ("Jane Citizen [SSW]") links to the person stored without the tag', () => {
+  const body = h('body', {}, h('p', {}, h('span', { 'data-person': 'Jane Citizen [SSW]' }, 'Jane Citizen [SSW]')));
+  const document = { body, createElement: (t) => new Element(t), createTextNode: (t) => new Text(t),
+    querySelectorAll: (sel) => body.querySelectorAll(sel) };
+  assert.equal(walrusHistory.linkNames(body, HISTORY.people, document), 1);
+  assert.equal(body.querySelectorAll('a')[0].href, '/people/jane-citizen');
+});

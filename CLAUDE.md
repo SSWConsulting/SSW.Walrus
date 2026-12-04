@@ -186,7 +186,7 @@ The dashboard is an **episode in chapters**: a reader (or the two hosts recordin
 - DO NOT repeat the same point across chapters. Each piece of information appears in exactly one chapter.
 - **Every number and quote carries its question tag** (`Q4`), pointing back to "What we asked" in Chapter 1. A quote that can't be placed in one answer cell is dropped by `build-consolidated.py`, never shown untagged.
 - **Percentages are computed in code** and leave out N/A answers per question, with the base shown ("25 of 41 devs"; "devs" only when the N/A option is a "not a dev" option, else "who answered"). Agents never do their own arithmetic for a headline.
-- Use whole numbers for all stats
+- Use whole numbers for all stats (percentages, counts, bases). The one exception: a 1-5 rating's average keeps one decimal ("Average 4.7/5"), on the dashboards and the portal alike, because rounding would turn 4.3 and 4.6 into 4 and 5
 - Avoid average marks like 7/10 — be more decisive, giving 6/10 or 8/10
 - Use Australian date format (DD/MM/YYYY) for all dates
 - A score of 7/10 is NOT good in surveys — it's mediocre. Real satisfaction starts at 8+.

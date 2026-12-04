@@ -456,3 +456,35 @@ test('compare cards wrap a long word inside the card', async () => {
   const css = readFileSync(new URL('../public/assets/portal-pages.css', import.meta.url), 'utf8');
   assert.match(css, /\.card h2, \.card h3 \{[^}]*overflow-wrap: anywhere/);
 });
+
+test('compare, rules and insights fall back to the no-history page when walrus.db cannot be read', async () => {
+  const broken = { prepare() { throw new Error('no such column: q.about'); } };
+  for (const path of ['/compare', '/compare?group=g-1', '/rules', '/rules/some-rule', '/insights']) {
+    const url = new URL(`http://x${path}`);
+    const page = matchRoute(url.pathname);
+    const out = await page.route.handle({ url, user: { email: 'a@ssw.com.au' }, db: broken, params: page.params });
+    assert.equal(out.status, 200, path);
+    assert.match(out.html, /No history yet/, path);
+  }
+});
+
+test('an option that is N/A in only one week is a row; that week shows it as N/A, not a share', async () => {
+  const db = fixtureDb();
+  db.exec(`
+    INSERT INTO questions VALUES ('${W3}', 'q5', 5, 'single-select', 'topic', 'Have you used .NET Aspire yet?', 'Aspire use',
+      '["Yes, in production","Yes, side project","No","Not a dev"]', NULL, '[]');
+    INSERT INTO answers VALUES
+     ('${W3}', 'q5', 'pk_ava', NULL, NULL, '["Yes, in production"]'), ('${W3}', 'q5', 'pk_ben', NULL, NULL, '["No"]'),
+     ('${W3}', 'q5', 'pk_chloe', NULL, NULL, '["Not a dev"]'), ('${W3}', 'q5', 'pk_dan', NULL, NULL, '["Yes, in production"]'),
+     ('${W3}', 'q5', 'pk_eve', NULL, NULL, '["No"]'), ('${W3}', 'q5', 'pk_finn', NULL, NULL, '["Yes, side project"]');
+    INSERT INTO question_groups VALUES ('g-eeeeeeeeeeee', '${W2}', 'q2', 'ai+options'), ('g-eeeeeeeeeeee', '${W3}', 'q5', 'ai+options');`);
+  const [aug, nov] = columns((await get('/compare?group=g-eeeeeeeeeeee', db)).html);
+  assert.deepEqual(labelsIn(aug), ['Yes, in production', 'Yes, side project', 'No', 'Not a dev']);
+  assert.deepEqual(labelsIn(nov), labelsIn(aug));
+  // August: Not a dev is its N/A answer, left out of a base of 5
+  assert.deepEqual(valuesIn(aug), ['20%', '40%', '40%', 'N/A']);
+  assert.match(aug, /5 devs · 1 left out \(Not a dev\)/);
+  // November: a real answer, so every pick counts and the shares add up to 100
+  assert.deepEqual(valuesIn(nov), ['33%', '17%', '33%', '17%']);
+  assert.match(nov, /6 answered/);
+});

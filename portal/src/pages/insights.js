@@ -1,5 +1,5 @@
 import { avatar, escapeHtml, noHistoryPage } from '../views.js';
-import { segmentMatcher } from './stub.js';
+import { readingDb, segmentMatcher } from './stub.js';
 import {
   answersOf, barList, baseLabel, choiceDistribution, dmy, naOptionsOf, nothingToCount, isChoice, isStructured, optionOrder, page, parseJson,
   questionTitle, ratingDistribution, ratingTop,
@@ -213,6 +213,6 @@ export const routes = [{
   match: segmentMatcher('insights'),
   async handle({ url, user, db }) {
     if (!db) return { status: 200, html: noHistoryPage(user) };
-    return insightsPage(db, user, url);
+    return readingDb('insights', user, () => insightsPage(db, user, url));
   },
 }];

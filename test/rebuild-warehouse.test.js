@@ -334,3 +334,46 @@ test('defaultRun kills the child process on abort', async () => {
   assert.notEqual(r.code, 0);
   assert.ok(Date.now() - started < 5000);
 });
+
+test('the lock wait and every step fit inside the job\'s history cap', () => {
+  const { TIMEOUTS, LOCK_WAIT_MS } = require('../scripts/rebuild-warehouse');
+  const { HISTORY_TIMEOUT_MS } = require('../processor-lib');
+  const total = LOCK_WAIT_MS + TIMEOUTS.enrich + TIMEOUTS.roster + TIMEOUTS.build;
+  // a minute spare for the downloads and uploads around the steps
+  assert.ok(total + 60 * 1000 <= HISTORY_TIMEOUT_MS, `${total / 60000} min of steps vs a ${HISTORY_TIMEOUT_MS / 60000} min cap`);
+});
+
+test('a run that loses the lock uploads nothing', async () => {
+  const container = fakeContainer(fixtureBlobs());
+  const getBlobClient = container.getBlobClient.bind(container);
+  container.getBlobClient = (name) => {
+    const client = getBlobClient(name);
+    if (name !== LOCK) return client;
+    return {
+      ...client,
+      getBlobLeaseClient() {
+        const lease = client.getBlobLeaseClient();
+        // another job took the lapsed lease: renewing it is refused
+        return { ...lease, async renewLease() { throw Object.assign(new Error('LeaseIdMismatch'), { statusCode: 409 }); } };
+      },
+    };
+  };
+  const { run } = fakeRun();
+  const slow = async (cmd, args, opts) => {
+    if (path.basename(args[0]) === 'build-warehouse.py') await new Promise((r) => setTimeout(r, 60));
+    return run(cmd, args, opts);
+  };
+  const result = await rebuildWarehouse({ container, workDir: workDir(), logger: quiet, run: slow,
+    repoRoot: repoWith({ enrichScript: true }), renewMs: 10 });
+  assert.equal(result.ok, false);
+  assert.match(result.reason, /lost walrus\.lock/);
+  assert.deepEqual(container.uploads, []);
+});
+
+test('the job lets the rebuild make, and then remove, its own work folder', () => {
+  // The folder holds every week's names and answers; rebuildWarehouse removes only a folder it made.
+  const src = fs.readFileSync(path.join(REPO, 'processor.js'), 'utf8');
+  const call = src.slice(src.indexOf('rebuildWarehouse({'), src.indexOf('})', src.indexOf('rebuildWarehouse({')));
+  assert.ok(call.length > 0);
+  assert.doesNotMatch(call, /^\s*workDir\s*:/m);
+});

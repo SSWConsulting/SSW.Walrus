@@ -94,15 +94,25 @@ jobs:
 
       # A missing portal-session-key secret or a bad setting stops the app at startup, so a
       # signed-out request must reach the sign-in redirect, not only the health check.
+      # The portal has its own identity, whose Key Vault and blob roles are granted in the same
+      # deployment. App Service resolves Key Vault references at start-up, so on the first deploy
+      # the secret can come up empty before the role has propagated: restart once and try again.
       - name: Check Walrus portal
         run: |
-          for attempt in $(seq 1 30); do
-            location=$(curl -s -o /dev/null -w '%{redirect_url}' "$PORTAL_ORIGIN/" || true)
-            if [[ "$location" == "$PORTAL_ORIGIN/auth/login"* ]]; then
-              echo "Portal answers: / -> $location"; exit 0
-            fi
-            sleep 10
-          done
+          answers() {
+            for attempt in $(seq 1 "$1"); do
+              location=$(curl -s -o /dev/null -w '%{redirect_url}' "$PORTAL_ORIGIN/" || true)
+              if [[ "$location" == "$PORTAL_ORIGIN/auth/login"* ]]; then
+                echo "Portal answers: / -> $location"; return 0
+              fi
+              sleep 10
+            done
+            return 1
+          }
+          answers 18 && exit 0
+          echo "::warning::Portal not answering yet; restarting it so it re-reads its Key Vault references"
+          az webapp restart --resource-group "$AZURE_RESOURCE_GROUP" --name "$PORTAL_APP"
+          answers 30 && exit 0
           echo "::error::$PORTAL_ORIGIN/ did not redirect to sign-in. Check the portal-session-key Key Vault secret and the app logs."
           exit 1
 

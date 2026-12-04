@@ -13,6 +13,7 @@ is renamed over the old one only once it is complete. Every number in it comes f
 the stored answers. Email addresses never reach it — people are keyed by personKey (a sha256 of
 the email, or "name:" + normalised name for old exports with no email).
 """
+import hashlib
 import json
 import os
 import re
@@ -363,6 +364,13 @@ def _insert_blockers(db, wid, blockers, keys_by_name, alias):
             db.execute("INSERT INTO blockers VALUES (?,?,NULL,NULL,?,1)", (wid, key_of(b), detail or None))
 
 
+def _key_hex(person_key):
+    """Hex for a person's slug suffix: the email sha256 itself, or a hash of a "name:" key."""
+    if re.fullmatch(r"[0-9a-f]{64}", person_key or ""):
+        return person_key
+    return hashlib.sha256(str(person_key).encode("utf-8")).hexdigest()
+
+
 def _insert_people(db, weeks, alias, roster_doc):
     """One row per final key. Newest week's display name and photo win."""
     info = {}  # final key -> dict
@@ -383,9 +391,11 @@ def _insert_people(db, weeks, alias, roster_doc):
     for final in sorted(info, key=lambda k: (info[k]["first"], k)):
         cur = info[final]
         base = slugify(cur["name"])
-        slug, n = base, 2
+        # The first to answer keeps the plain name. A later namesake gets a suffix from their own
+        # key, so another namesake arriving never renumbers anyone's /people link.
+        slug, n = base, 6
         while slug in used:
-            slug, n = f"{base}-{n}", n + 1
+            slug, n = f"{base}-{_key_hex(final)[:n]}", n + 2
         used.add(slug)
         r = roster.get(final) or next((roster[a] for a in sorted(cur["aliases"]) if a in roster), None) or {}
         db.execute("INSERT INTO people VALUES (?,?,?,?,?,?,?,?,?)", (

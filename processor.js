@@ -12,7 +12,6 @@
 
 const { spawn } = require('child_process');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { DefaultAzureCredential } = require('@azure/identity');
 const { BlobServiceClient } = require('@azure/storage-blob');
@@ -223,7 +222,7 @@ async function saveHistory({ credential, weekId, deployedSlug, dashboardUrl, fil
       ? () => require(rebuilder).rebuildWarehouse({
         account,
         credential,
-        workDir: fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-warehouse-')),
+        // no workDir: the rebuild makes its own and removes it (it holds everyone's answers)
         logger: console,
         signal: aborter.signal,
       })

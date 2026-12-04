@@ -1,5 +1,5 @@
 import { avatar, escapeHtml, noHistoryPage } from '../views.js';
-import { segmentMatcher } from './stub.js';
+import { readingDb, segmentMatcher } from './stub.js';
 import { answersOf, barList, dmy, notFound, page, ratingDistribution } from './compare.js';
 
 // /rules              every SSW rule the team has rated, with how many weeks and the latest mean
@@ -116,6 +116,6 @@ export const routes = [{
   match: segmentMatcher('rules', 'ruleSlug'),
   async handle({ user, db, params }) {
     if (!db) return { status: 200, html: noHistoryPage(user) };
-    return params.ruleSlug ? rulePage(db, user, params.ruleSlug) : indexPage(db, user);
+    return readingDb('rules', user, () => (params.ruleSlug ? rulePage(db, user, params.ruleSlug) : indexPage(db, user)));
   },
 }];

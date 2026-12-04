@@ -213,15 +213,22 @@ def test_null_person_key_rows_are_skipped():
 def test_name_slug_collision_gets_suffix():
     root = tempfile.mkdtemp()
     qs = [("q1", "rating", "How good?", [])]
-    a, b = key("sam.smith@example.com"), key("sam.smith2@example.com")
+    a, b, c = key("sam.smith@example.com"), key("sam.smith2@example.com"), key("sam.smith3@example.com")
     write_week(root, "2026-01-02-ctf-a", qs, [("Sam Smith", a, {"q1": 4})])
     write_week(root, "2026-02-02-ctf-b", qs, [("Sam Smith", b, {"q1": 2})])
     db, _ = build(root)
     slugs = dict(db.execute("SELECT person_key, name_slug FROM people"))
-    assert slugs == {a: "sam-smith", b: "sam-smith-2"}, slugs
+    # the first to answer keeps the name; a later namesake's suffix comes from their own key
+    assert slugs == {a: "sam-smith", b: f"sam-smith-{b[:6]}"}, slugs
     # deterministic across rebuilds
     db2, _ = build(root)
     assert dict(db2.execute("SELECT person_key, name_slug FROM people")) == slugs
+    # a third Sam Smith later on leaves the other two links as they were
+    write_week(root, "2026-03-02-ctf-c", qs, [("Sam Smith", c, {"q1": 3})])
+    db3, _ = build(root)
+    slugs3 = dict(db3.execute("SELECT person_key, name_slug FROM people"))
+    assert slugs3[a] == slugs[a] and slugs3[b] == slugs[b], slugs3
+    assert slugs3[c] == f"sam-smith-{c[:6]}", slugs3
 
 
 def test_about_classification():

@@ -29,7 +29,12 @@ const path = require('path');
 
 const REPO_ROOT = path.join(__dirname, '..');
 const MINUTE = 60 * 1000;
-const TIMEOUTS = { enrich: 10 * MINUTE, roster: 3 * MINUTE, build: 5 * MINUTE };
+// The lock wait and these steps must fit inside the job's history cap (processor-lib.js
+// HISTORY_TIMEOUT_MS, 15 min) with time left for the downloads and uploads; a test pins it.
+// Normal runs take seconds per step. A run that misses the cap leaves its week stored, and the
+// next rebuild (next week's run, or this script by hand) picks it up.
+const TIMEOUTS = { enrich: 6 * MINUTE, roster: 2 * MINUTE, build: 3 * MINUTE };
+const LOCK_WAIT_MS = 2 * MINUTE;
 const LOCK_BLOB = 'walrus.lock';
 const LEASE_SECONDS = 60;
 
@@ -91,9 +96,9 @@ const isConflict = (err) => err && (err.statusCode === 409 || err.statusCode ===
  * Hold a 60-second blob lease on `walrus.lock` (renewed every 20 s) for the whole rebuild, so two
  * job executions (the back-fill posts many weeks at once) never interleave: the second one waits,
  * then downloads everything the first one wrote. A crashed run's lease lapses within a minute.
- * Resolves a release function, or null when the lock stayed taken for lockWaitMs or `signal` aborted.
+ * Resolves { held(), release() }, or null when the lock stayed taken for lockWaitMs or `signal` aborted.
  */
-async function acquireLock(data, { lockWaitMs, lockPollMs, logger, signal }) {
+async function acquireLock(data, { lockWaitMs, lockPollMs, logger, signal, renewMs = (LEASE_SECONDS * 1000) / 3 }) {
   try {
     await data.getBlockBlobClient(LOCK_BLOB).uploadData(Buffer.alloc(0), { conditions: { ifNoneMatch: '*' } });
   } catch (err) {
@@ -115,13 +120,25 @@ async function acquireLock(data, { lockWaitMs, lockPollMs, logger, signal }) {
       if (signal?.aborted) return null;
     }
   }
+  // The lock is lost when a renewal is refused (another job took the lapsed lease) or when no
+  // renewal has gone through for a whole lease period. A run that lost it must upload nothing.
+  let heldAt = Date.now();
+  let refused = false;
   const timer = setInterval(() => {
-    lease.renewLease().catch((err) => logger.warn(`[warehouse] could not renew the rebuild lock: ${err.message}`));
-  }, (LEASE_SECONDS * 1000) / 3);
+    lease.renewLease()
+      .then(() => { heldAt = Date.now(); })
+      .catch((err) => {
+        if (isConflict(err)) refused = true;
+        logger.warn(`[warehouse] could not renew the rebuild lock: ${err.message}`);
+      });
+  }, renewMs);
   timer.unref?.();
-  return async () => {
-    clearInterval(timer);
-    await lease.releaseLease().catch((err) => logger.warn(`[warehouse] could not release the rebuild lock: ${err.message}`));
+  return {
+    held: () => !refused && Date.now() - heldAt < LEASE_SECONDS * 1000,
+    release: async () => {
+      clearInterval(timer);
+      await lease.releaseLease().catch((err) => logger.warn(`[warehouse] could not release the rebuild lock: ${err.message}`));
+    },
   };
 }
 
@@ -132,7 +149,7 @@ async function rebuildWarehouse({
   logger = console,
   enrich = true,
   signal, // AbortSignal: aborts the lock wait, kills the python child, and skips every upload
-  lockWaitMs = 10 * MINUTE,
+  lockWaitMs = LOCK_WAIT_MS,
   // seams for tests
   container,
   run = defaultRun,
@@ -140,26 +157,27 @@ async function rebuildWarehouse({
   python = process.env.PYTHON || 'python3',
   lockPollMs = 15 * 1000,
   tmpRoot = os.tmpdir(),
+  renewMs,
 } = {}) {
   if (signal?.aborted) return ABORTED;
   const data = container || dataContainerFor(account, credential);
-  const release = await acquireLock(data, { lockWaitMs, lockPollMs, logger, signal });
+  const lock = await acquireLock(data, { lockWaitMs, lockPollMs, logger, signal, renewMs });
   if (signal?.aborted) {
-    if (release) await release();
+    if (lock) await lock.release();
     return ABORTED;
   }
-  if (!release) return { ok: false, reason: `another rebuild held walrus.lock for over ${Math.round(lockWaitMs / 1000)}s` };
+  if (!lock) return { ok: false, reason: `another rebuild held walrus.lock for over ${Math.round(lockWaitMs / 1000)}s` };
   // A folder we made holds every week's names and answers: never leave it behind.
   const work = workDir || fs.mkdtempSync(path.join(tmpRoot, 'walrus-warehouse-'));
   try {
-    return await rebuildLocked({ data, work, logger, enrich, run, repoRoot, python, signal });
+    return await rebuildLocked({ data, work, logger, enrich, run, repoRoot, python, signal, lock });
   } finally {
-    await release();
+    await lock.release();
     if (!workDir) fs.rmSync(work, { recursive: true, force: true });
   }
 }
 
-async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python, signal }) {
+async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python, signal, lock }) {
   const dataDir = path.join(work, 'data');
   const outDb = path.join(work, 'walrus.db');
   fs.rmSync(dataDir, { recursive: true, force: true });
@@ -219,7 +237,10 @@ async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python
     logger.warn(`[warehouse] ${summary.skipped.length} stored week(s) could not be read and are left out: ${summary.skipped.join(', ')}`);
   }
 
-  // 5. upload changed caches, then the DB last (readers only ever see a complete file)
+  // 5. upload changed caches, then the DB last (readers only ever see a complete file).
+  // Only while this run still holds the lock: otherwise another rebuild may already have
+  // uploaded a newer walrus.db, and this one would overwrite it with older data.
+  if (!lock.held()) return { ok: false, reason: 'lost walrus.lock before uploading (another rebuild took it); nothing uploaded' };
   const after = cacheFiles(dataDir);
   for (const [name, hash] of Object.entries(after)) {
     if (before[name] === hash) continue;
@@ -267,4 +288,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { rebuildWarehouse, defaultRun, wanted };
+module.exports = { rebuildWarehouse, defaultRun, wanted, TIMEOUTS, LOCK_WAIT_MS };

@@ -1,5 +1,5 @@
 import { escapeHtml, noHistoryPage, shell } from '../views.js';
-import { segmentMatcher } from './stub.js';
+import { readingDb, segmentMatcher } from './stub.js';
 
 // /compare            every question group asked in 2 or more weeks
 // /compare?group={id} that group's weeks side by side: the same option rows in the same order,
@@ -29,11 +29,12 @@ export const parseJson = (text, fallback) => {
 
 export const mean1 = (values) => (values.length ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(1) : null);
 
-// [{ label, percent, notAsked? }] -> HTML bars. Labels and numbers are escaped. A row the week never
-// offered shows "–", not 0%: 0% would say nobody picked it.
+// [{ label, percent, notAsked?, na? }] -> HTML bars. Labels and numbers are escaped. A row the week
+// never offered shows "–", not 0%: 0% would say nobody picked it. A row that was that week's N/A
+// answer (left out of its base) shows "N/A".
 export function barList(rows) {
-  return `<div class="bars">${rows.map((r) => (r.notAsked
-    ? `<div class="bar not-asked"><span class="bar-label">${escapeHtml(r.label)}</span><div class="bar-track" aria-hidden="true"></div><span class="bar-value">–</span></div>`
+  return `<div class="bars">${rows.map((r) => (r.notAsked || r.na
+    ? `<div class="bar not-asked"><span class="bar-label">${escapeHtml(r.label)}</span><div class="bar-track" aria-hidden="true"></div><span class="bar-value">${r.na ? 'N/A' : '–'}</span></div>`
     : `<div class="bar"><span class="bar-label">${escapeHtml(r.label)}</span><div class="bar-track" aria-hidden="true"><div class="bar-fill ${widthClass(r.percent)}"></div></div><span class="bar-value">${r.percent}%</span></div>`)).join('')}</div>`;
 }
 
@@ -152,12 +153,14 @@ function groupPage(db, user, groupId) {
   const answers = members.map((m) => answersOf(db, m.week_id, m.qid));
 
   // One shared row order for every column, so the same option sits on the same line in each week.
-  // An option that is N/A in any week gets no row in any week.
+  // An option that is N/A in every week gets no row; one that is N/A in only some weeks keeps its
+  // row, shown as "N/A" in those weeks (and left out of their base) and counted in the others.
   const naAny = new Set(members.flatMap(naOptionsOf));
+  const naAll = new Set([...naAny].filter((o) => members.every((m) => naOptionsOf(m).includes(o))));
   let order = [];
   if (isChoice(type)) {
     for (let i = 0; i < members.length; i += 1) {
-      for (const o of optionOrder(members[i], answers[i])) if (!order.includes(o) && !naAny.has(o)) order.push(o);
+      for (const o of optionOrder(members[i], answers[i])) if (!order.includes(o) && !naAll.has(o)) order.push(o);
     }
   }
   const top = type === 'rating' ? Math.max(...answers.map((a) => ratingTop(a))) : 0;
@@ -169,7 +172,11 @@ function groupPage(db, user, groupId) {
       const own = optionOrder(m, answers[i]);
       const na = naOptionsOf(m);
       const d = choiceDistribution(answers[i], order, na);
-      const rows = d.rows.map((row) => (own.includes(row.label) ? row : { ...row, notAsked: true }));
+      const counted = new Map(d.rows.map((row) => [row.label, row]));
+      const rows = order.map((label) => {
+        if (!counted.has(label)) return { label, na: true }; // this week's N/A answer
+        return own.includes(label) ? counted.get(label) : { ...counted.get(label), notAsked: true };
+      });
       stats = escapeHtml(baseLabel(d, na));
       bars = d.base
         ? barList(rows) + (rows.some((row) => row.notAsked) ? '<p class="muted small not-asked-note">– not an option that week</p>' : '')
@@ -196,7 +203,7 @@ ${bars}
   const notes = [
     BASIS[members[members.length - 1].basis] || '',
     "Each week's percentages are out of the people who answered that week.",
-    naAny.size ? `Answers of ${[...naAny].join(', ')} are left out of every base, as on the dashboards.` : '',
+    naAny.size ? `Answers of ${[...naAny].join(', ')} are left out of the base in each week where that is the N/A answer, as on the dashboards.` : '',
     type === 'multi-select' ? 'People could pick more than one option, so a week can add up to more than 100%.' : '',
     type === 'free-text' ? 'Written answers are not charted; open each week to read them.' : '',
   ].filter(Boolean).map(escapeHtml).join(' ');
@@ -214,6 +221,6 @@ export const routes = [{
   async handle({ url, user, db }) {
     if (!db) return { status: 200, html: noHistoryPage(user) };
     const groupId = url.searchParams.get('group');
-    return groupId ? groupPage(db, user, groupId) : indexPage(db, user);
+    return readingDb('compare', user, () => (groupId ? groupPage(db, user, groupId) : indexPage(db, user)));
   },
 }];

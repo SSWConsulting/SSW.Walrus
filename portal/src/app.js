@@ -21,6 +21,8 @@ const PUBLIC_FILES = {
   // The result email loads the logo by absolute URL before anyone signs in.
   '/ssw-logo.png': { file: new URL('../public/ssw-logo.png', import.meta.url), type: 'image/png', cache: 'public, max-age=86400' },
   '/portal.css': { file: new URL('../public/portal.css', import.meta.url), type: 'text/css; charset=utf-8', cache: 'public, max-age=3600' },
+  '/walrus-logo.svg': { file: new URL('../public/walrus-logo.svg', import.meta.url), type: 'image/svg+xml', cache: 'public, max-age=86400' },
+  '/walrus.js': { file: new URL('../public/walrus.js', import.meta.url), type: 'application/javascript; charset=utf-8', cache: 'public, max-age=3600' },
 };
 
 const TYPES = {

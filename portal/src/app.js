@@ -186,6 +186,12 @@ export function createHandler({ config, auth, reports, logger = console }) {
         res.setHeader('Allow', 'GET, HEAD');
         return html(req, res, 405, messagePage('Not allowed', 'This address only supports reading.'));
       }
+      // The dashboards are static files, so they ask here who is signed in to show the account bar.
+      if (url.pathname === '/auth/me') {
+        return user
+          ? send(req, res, 200, 'application/json', JSON.stringify({ email: user.email, name: user.name }))
+          : send(req, res, 401, 'application/json', '{"signedIn":false}');
+      }
       if (!user) return redirect(res, `/auth/login?returnTo=${encodeURIComponent(safeReturnTo(`${url.pathname}${url.search}`))}`);
 
       if (url.pathname === '/') return html(req, res, 200, surveysPage(await listSurveys(reports), user));

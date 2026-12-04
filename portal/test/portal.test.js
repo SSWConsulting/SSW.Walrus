@@ -215,6 +215,15 @@ test('sign out clears the session and goes to IdentityServer', () => withServer(
   assert.match(res.headers['set-cookie'][1], /^__Host-walrus_idt=; .*Max-Age=0/);
 }));
 
+test('a dashboard can ask who is signed in', () => withServer({}, async (port) => {
+  const res = await call(port, '/auth/me', { headers: { cookie: sessionCookie() } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { email: 'jane@ssw.com.au', name: 'Jane' });
+  const anon = await call(port, '/auth/me');
+  assert.equal(anon.status, 401);
+  assert.equal(anon.headers.location, undefined);
+}));
+
 test('config rejects unsafe settings', () => {
   const base = { PORTAL_ORIGIN: 'https://walrus.example.com', DASHBOARD_STORAGE_ACCOUNT: 'sawalrustestweb', PORTAL_SESSION_KEY: KEY.toString('base64') };
   assert.equal(loadConfig(base).clientId, 'ssw-walrus-portal');

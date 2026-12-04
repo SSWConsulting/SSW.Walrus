@@ -31,6 +31,7 @@ import argparse
 import csv
 import difflib
 import glob
+import hashlib
 import json
 import os
 import re
@@ -623,6 +624,7 @@ def extract_blockers(rows, blocked_by=None):
 
     headers = _header_union(rows)
     name_col = _find_name_col(headers)
+    email_col = _find_email_col(headers)
     roster = sorted({(r.get(name_col) or "").strip() for r in rows} - {""}) if name_col else []
     first_counts = Counter(n.split()[0].lower() for n in roster if n.split())
     unique_firsts = {f for f, c in first_counts.items() if c == 1}
@@ -646,13 +648,15 @@ def extract_blockers(rows, blocked_by=None):
         answered += 1
         counts[kind] += 1
         name = (r.get(name_col) or "").strip() if name_col else ""
+        key = person_key(r.get(email_col) if email_col else None, name or "—")
         detail = re.sub(r"\s+", " ", str(r.get(detail_col, "") or "")).strip() if detail_col else ""
         # "N/A" typed into the follow-up box means no detail was given, not a
         # detail that reads "N/A" (same filler set the free-text curation uses).
         if detail.strip().lower().rstrip(".") in _LOW_SIGNAL:
             detail = ""
         if kind == "other-text":
-            needs_review.append({"respondent": name or "—", "answer": ans, "detail": detail})
+            needs_review.append({"respondent": name or "—", "personKey": key,
+                                 "answer": ans, "detail": detail})
             continue
         if kind not in ("yes", "other-person"):
             continue
@@ -664,6 +668,7 @@ def extract_blockers(rows, blocked_by=None):
             blocked_by_who = ", ".join(named) if named else "Someone else"
         people.append({
             "respondent": name or "—",
+            "personKey": key,
             "blockedBy": blocked_by_who,
             "severity": severity,
             "severityLabel": severity_label,
@@ -1130,10 +1135,87 @@ def build_standouts(qual):
 
 
 # ----------------------------------------------------------------------------
+# cross-week identity — personKey + answers[] (read by the warehouse builder)
+# ----------------------------------------------------------------------------
+# The email is the identity key across weeks but is never written out: only its
+# sha256 is. A row without a usable address (an old export, or Forms' own
+# "anonymous") falls back to the normalised display name.
+
+def _find_email_col(headers):
+    for h in headers:
+        if re.match(r"^email\b", h.strip(), re.I):
+            return h
+    return None
+
+
+def person_key(email, name):
+    """sha256(lower(trim(email))) hex, else "name:" + normalised name
+    (lower-case, [SSW]-style tag stripped, whitespace collapsed)."""
+    e = str(email or "").strip().lower()
+    if "@" in e:
+        return hashlib.sha256(e.encode("utf-8")).hexdigest()
+    n = re.sub(r"\s*\[[^\]]*\]", " ", str(name or ""))
+    return "name:" + re.sub(r"\s+", " ", n).strip().lower()
+
+
+def email_by_name(rows):
+    """Display name -> the first usable email on that person's rows (internal
+    only; used to compute personKey, never written to output)."""
+    headers = _header_union(rows)
+    name_col, email_col = _find_name_col(headers), _find_email_col(headers)
+    out = {}
+    if not (name_col and email_col):
+        return out
+    for r in rows:
+        nm = (r.get(name_col) or "").strip()
+        em = (r.get(email_col) or "").strip()
+        if nm and "@" in em:
+            out.setdefault(nm, em)
+    return out
+
+
+def _answer_value(v):
+    v = float(v)
+    return int(v) if v.is_integer() else v
+
+
+def build_answers(extracted, name):
+    """One {qid, value, text, options} per topic question this person answered,
+    in form order, from the code-extracted survey (never from agent output).
+    Rating -> value; single-/multi-select -> options (N. prefix stripped);
+    free-text -> text. A repeat submission keeps the later answer."""
+    if not extracted:
+        return []
+    by_qid = OrderedDict()
+    items = sorted(extracted["questions"] + extracted["freeText"], key=lambda q: q["column"])
+    for q in items:
+        kind = q.get("kind")
+        if kind is None:                      # free text
+            for r in q.get("responses", []):
+                if r.get("respondent") == name and str(r.get("text") or "").strip():
+                    by_qid[q["id"]] = {"qid": q["id"], "value": None,
+                                       "text": r["text"], "options": None}
+            continue
+        for r in q.get("individualResponses", []):
+            if r.get("respondent") != name:
+                continue
+            raw = r.get("value")
+            if kind == "rating":
+                ans = {"qid": q["id"], "value": _answer_value(raw), "text": None, "options": None}
+            else:
+                opts = [o.strip() for o in str(raw or "").split(";") if o.strip()]
+                if not opts:
+                    continue
+                ans = {"qid": q["id"], "value": None, "text": None, "options": opts}
+            by_qid[q["id"]] = ans
+    return list(by_qid.values())
+
+
+# ----------------------------------------------------------------------------
 # people — pivot per-question responses into per-person profiles
 # ----------------------------------------------------------------------------
 
-def build_people(question_breakdown, free_text, survey_label):
+def build_people(question_breakdown, free_text, survey_label, extracted=None, emails=None):
     people = {}
 
     def ensure(name):
@@ -1182,6 +1264,8 @@ def build_people(question_breakdown, free_text, survey_label):
         p["averageScore"] = avg
         p["responseCount"] = len(p["numericResponses"]) + len(p["textResponses"])
         p["flags"] = []
+        p["personKey"] = person_key((emails or {}).get(p["name"]), p["name"])
+        p["answers"] = build_answers(extracted, p["name"])
         respondents.append(p)
 
     # mechanical flags: highest / lowest average among those with numeric answers
@@ -1631,7 +1715,8 @@ def main():
         stamp_qnums(themes, notable, standouts, tagger)
     story = build_story(quant, qual, grounder, tagger, context["questions"])
     number_check = check_beat_numbers(story, extracted)
-    people = build_people(question_breakdown, free_text, survey_label)
+    people = build_people(question_breakdown, free_text, survey_label, extracted,
+                          email_by_name(grounder.rows) if grounder else None)
 
     # Resolve each respondent's name to an SSW.People profile photo (best-effort;
     # unresolved names -> None -> renderers show initials). One central map keyed

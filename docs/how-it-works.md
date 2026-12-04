@@ -302,7 +302,7 @@ In the dashboard storage account (`sawalrus<env>web`), next to `reports`:
 raw/{weekId}.{csv|xlsx}                     the export as received (holds emails) - job only
 data/weeks/{weekId}/week.json               manifest: weekId, surveyDate, dashboardSlug, dashboardUrl, fileName, processedAt
 data/weeks/{weekId}/consolidated.json       as built by build-consolidated.py
-data/weeks/{weekId}/analysis/{name}.json    the four agent outputs + context.json
+data/weeks/{weekId}/analysis/{name}.json    the four agent outputs + context.json (nothing else)
 data/derived/*.json, data/roster.json       AI label caches + office/role snapshot (the warehouse rebuild)
 data/walrus.db                              the SQLite database the portal reads
 ```
@@ -315,7 +315,8 @@ data/walrus.db                              the SQLite database the portal reads
   each `blockers.people[]` / `needsReview[]`) with a `personKey`: the sha256 of the lower-cased,
   trimmed email. The email itself is never written out. A row with no address (old exports,
   or Forms' own `anonymous`) gets `name:` + the normalised name (lower-case, `[SSW]` tag
-  stripped). Each respondent also gets `answers[]` (`{qid, value, text, options}`, one per
+  stripped). A row with neither (an anonymous Forms row, shown as "—") gets `personKey: null`
+  and no answers, so nameless rows never merge into one fake person. Each respondent also gets `answers[]` (`{qid, value, text, options}`, one per
   answered topic question, `qid` as in `context.questions[]`), so the database never has to
   re-match question text.
 
@@ -324,11 +325,14 @@ data/walrus.db                              the SQLite database the portal reads
 After the dashboard deploys (and before the optional recap), `processor.js`:
 
 1. uploads `raw/{weekId}` and `data/weeks/{weekId}/` (`week.json` last, so a half-stored week
-   is never picked up), then
+   is never picked up). Only `consolidated.json` and the five known analysis files are kept,
+   and any email address in them (the agents read the raw file; a respondent may type one) is
+   replaced with `[email removed]` first, so `data/` never holds an address. Then it
 2. calls `rebuildWarehouse()` from `scripts/rebuild-warehouse.js` when that file is in the
    image, which rebuilds `data/walrus.db` from every stored week.
 
-Both are best-effort under one 15-minute cap (`HISTORY_TIMEOUT_MS`). A failure is logged and
+Both are best-effort under one 15-minute cap (`HISTORY_TIMEOUT_MS`; the job's
+`replicaTimeout` of 100 minutes covers both dashboard phases plus this). A failure is logged and
 returned as `historyWarning` in the result JSON; the dashboard and the email are unaffected.
 A local run without `DASHBOARD_STORAGE_ACCOUNT` skips the step.
 
@@ -349,10 +353,12 @@ with the current `build-dashboard.py` and uploads only `reports/{dashboardSlug}/
 (same content type and `title` metadata as `upload-dashboard.js`). When the week has a recap
 video, zero-byte placeholders of `walkthrough.mp4` / `walkthrough-poster.jpg` sit next to the
 temporary page so the player stays in; the video itself is never touched. Code only, no AI.
+When several weeks share a slug (an old week re-run under a slug a newer one used), only the
+week processed most recently (`week.json` `processedAt`) is rendered there.
 
 It runs as the last step of every **Build & Deploy (Azure)** run, and by hand from the GitHub
 Action **Re-render dashboards** (optionally one `weekId`). A week that fails is logged and
-skipped; the run fails only when every week failed. From a terminal (needs Blob Data
+skipped; the run fails only when every week it tried failed (or `--only` names no stored week). From a terminal (needs Blob Data
 Contributor, or `DASHBOARD_STORAGE_KEY`):
 
 ```bash
@@ -362,5 +368,5 @@ node scripts/rerender-dashboards.js --account sawalrus<env>web [--only <weekId>]
 ### Reserved dashboard slugs
 
 The portal owns `/people`, `/rules`, `/compare`, `/insights`, `/wrapped`, `/api`, `/auth`,
-`/assets` and `/healthz`, so `upload-dashboard.js` refuses those survey names (and the
-re-render skips them).
+`/assets` and `/healthz`, so `upload-dashboard.js` refuses those survey names, and the
+re-render counts a stored week with one of them as failed and never uploads it.

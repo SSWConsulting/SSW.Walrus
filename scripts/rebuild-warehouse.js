@@ -11,6 +11,9 @@
  *      uploads nothing, so the portal keeps serving the previous walrus.db.
  *   5. Upload the derived caches and roster.json that steps 2–3 changed, then walrus.db last.
  *
+ * The whole run holds a lease on the `walrus.lock` blob, so overlapping job executions (the
+ * back-fill) rebuild one after the other instead of overwriting each other's caches and DB.
+ *
  * The job calls rebuildWarehouse() after each weekly run; after the back-fill run it by hand:
  *   node scripts/rebuild-warehouse.js --account <storage account> [--no-enrich] [--work-dir DIR]
  *
@@ -27,6 +30,8 @@ const path = require('path');
 const REPO_ROOT = path.join(__dirname, '..');
 const MINUTE = 60 * 1000;
 const TIMEOUTS = { enrich: 10 * MINUTE, roster: 3 * MINUTE, build: 5 * MINUTE };
+const LOCK_BLOB = 'walrus.lock';
+const LEASE_SECONDS = 60;
 
 // Blobs the build reads. Everything else in `data` (analysis/*, walrus.db) stays put.
 const WANTED = [
@@ -74,20 +79,75 @@ function cacheFiles(dataDir) {
 
 const tail = (s) => String(s || '').trim().split('\n').slice(-5).join(' | ').slice(0, 800);
 
+const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+const isConflict = (err) => err && (err.statusCode === 409 || err.statusCode === 412);
+
+/**
+ * Hold a 60-second blob lease on `walrus.lock` (renewed every 20 s) for the whole rebuild, so two
+ * job executions (the back-fill posts many weeks at once) never interleave: the second one waits,
+ * then downloads everything the first one wrote. A crashed run's lease lapses within a minute.
+ * Resolves a release function, or null when the lock stayed taken for lockWaitMs.
+ */
+async function acquireLock(data, { lockWaitMs, lockPollMs, logger }) {
+  try {
+    await data.getBlockBlobClient(LOCK_BLOB).uploadData(Buffer.alloc(0), { conditions: { ifNoneMatch: '*' } });
+  } catch (err) {
+    if (!isConflict(err)) throw err; // already there (or leased): fine
+  }
+  const lease = data.getBlobClient(LOCK_BLOB).getBlobLeaseClient();
+  const deadline = Date.now() + lockWaitMs;
+  let waited = false;
+  for (;;) {
+    try {
+      await lease.acquireLease(LEASE_SECONDS);
+      break;
+    } catch (err) {
+      if (!isConflict(err)) throw err;
+      if (Date.now() >= deadline) return null;
+      if (!waited) logger.info('[warehouse] another rebuild is running; waiting for it to finish');
+      waited = true;
+      await sleep(lockPollMs);
+    }
+  }
+  const timer = setInterval(() => {
+    lease.renewLease().catch((err) => logger.warn(`[warehouse] could not renew the rebuild lock: ${err.message}`));
+  }, (LEASE_SECONDS * 1000) / 3);
+  timer.unref?.();
+  return async () => {
+    clearInterval(timer);
+    await lease.releaseLease().catch((err) => logger.warn(`[warehouse] could not release the rebuild lock: ${err.message}`));
+  };
+}
+
 async function rebuildWarehouse({
   account,
   credential,
   workDir,
   logger = console,
   enrich = true,
+  lockWaitMs = 10 * MINUTE,
   // seams for tests
   container,
   run = defaultRun,
   repoRoot = REPO_ROOT,
   python = process.env.PYTHON || 'python3',
+  lockPollMs = 15 * 1000,
+  tmpRoot = os.tmpdir(),
 } = {}) {
   const data = container || dataContainerFor(account, credential);
-  const work = workDir || fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-warehouse-'));
+  const release = await acquireLock(data, { lockWaitMs, lockPollMs, logger });
+  if (!release) return { ok: false, reason: `another rebuild held walrus.lock for over ${Math.round(lockWaitMs / 1000)}s` };
+  // A folder we made holds every week's names and answers: never leave it behind.
+  const work = workDir || fs.mkdtempSync(path.join(tmpRoot, 'walrus-warehouse-'));
+  try {
+    return await rebuildLocked({ data, work, logger, enrich, run, repoRoot, python });
+  } finally {
+    await release();
+    if (!workDir) fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
+async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python }) {
   const dataDir = path.join(work, 'data');
   const outDb = path.join(work, 'walrus.db');
   fs.rmSync(dataDir, { recursive: true, force: true });
@@ -137,6 +197,9 @@ async function rebuildWarehouse({
     summary = {};
   }
   if (!summary.weeks) return { ok: false, reason: 'build produced no weeks; not uploading' };
+  if (summary.skipped?.length) {
+    logger.warn(`[warehouse] ${summary.skipped.length} stored week(s) could not be read and are left out: ${summary.skipped.join(', ')}`);
+  }
 
   // 5. upload changed caches, then the DB last (readers only ever see a complete file)
   const after = cacheFiles(dataDir);

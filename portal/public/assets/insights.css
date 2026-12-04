@@ -1,0 +1,18 @@
+/* Compare, Rules and Insights pages. Builds on portal-pages.css (cards, bars, tags, avatars). */
+
+/* Compare: one column per week; every column lists the same rows in the same order. */
+.compare-grid { display: grid; gap: 16px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 720px) {
+  .compare-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compare-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .compare-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1040px) { .compare-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.compare-col h2 { font-size: 18px; }
+.compare-col h2 a { color: var(--charcoal); text-decoration: none; }
+.compare-col h2 a:hover { color: var(--primary); }
+.compare-col .bar { grid-template-columns: minmax(0, 40%) 1fr 44px; }
+.qtext { margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
+.qtext .qnum { margin-right: 4px; }
+.card p.small { margin: 0 0 8px; }
+.card .tag { margin: 0 4px 4px 0; }

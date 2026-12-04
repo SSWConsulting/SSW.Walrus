@@ -42,6 +42,9 @@ param identityServerIssuer string
 @description('OIDC client ID registered in SSW IdentityServer')
 param oidcClientId string
 
+@description('Log Analytics workspace that receives the portal console and HTTP logs')
+param logAnalyticsWorkspaceId string
+
 @description('App Service plan SKU')
 param skuName string = 'B1'
 
@@ -101,6 +104,19 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'PORTAL_SESSION_KEY', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUrl}secrets/portal-session-key)' }
       ]
     }
+  }
+}
+
+// The portal writes one JSON line per sign-in and dashboard view to stdout (portal/src/app.js).
+resource diagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
+  name: 'to-log-analytics'
+  scope: app
+  properties: {
+    workspaceId: logAnalyticsWorkspaceId
+    logs: [
+      { category: 'AppServiceConsoleLogs', enabled: true }
+      { category: 'AppServiceHTTPLogs', enabled: true }
+    ]
   }
 }
 

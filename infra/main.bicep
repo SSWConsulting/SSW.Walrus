@@ -151,6 +151,17 @@ module containerRegistry 'modules/containerRegistry.bicep' = {
 // spending cap. The job's real output lands in blob storage; live debugging
 // works via `az containerapp job logs show --follow` with no workspace.)
 
+// Logs for the Walrus portal: sign-ins and dashboard views
+module monitoring 'modules/monitoring.bicep' = {
+  name: 'provision-monitoring-${suffix}'
+  params: {
+    project: project
+    environment: environment
+    location: location
+    costCategoryTag: costCategoryTag
+  }
+}
+
 // 5. Walrus portal (SSW sign-in in front of the dashboards)
 var effectivePortalOrigin = empty(portalOrigin) ? 'https://app-${project}-portal-${environment}.azurewebsites.net' : portalOrigin
 module portal 'modules/portal.bicep' = {
@@ -168,6 +179,7 @@ module portal 'modules/portal.bicep' = {
     portalOrigin: effectivePortalOrigin
     identityServerIssuer: identityServerIssuer
     oidcClientId: portalOidcClientId
+    logAnalyticsWorkspaceId: monitoring.outputs.id
   }
   dependsOn: [
     keyVaultRoleAssignment
@@ -243,6 +255,7 @@ output storageAccountName string = storage.outputs.name
 output dashboardStorageAccountName string = dashboardStorage.outputs.name
 output dashboardStaticWebsiteHost string = dashboardStorage.outputs.staticWebsiteHost
 output portalAppName string = portal.outputs.name
+output logAnalyticsWorkspaceName string = monitoring.outputs.name
 output portalOrigin string = effectivePortalOrigin
 output containerAppJobName string = containerApp.outputs.jobName
 output logicAppName string = logicApp.outputs.name

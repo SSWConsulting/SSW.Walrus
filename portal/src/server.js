@@ -1,7 +1,8 @@
 import { createServer } from 'node:http';
 import { loadConfig } from './config.js';
 import { createAuth } from './auth.js';
-import { createReports } from './storage.js';
+import { createData, createReports } from './storage.js';
+import { createWarehouse } from './warehouse.js';
 import { createHandler } from './app.js';
 
 const config = loadConfig();
@@ -18,7 +19,8 @@ const auth = {
   },
 };
 
-const server = createServer(createHandler({ config, auth, reports: createReports(config) }));
+const warehouse = createWarehouse({ container: createData(config), localPath: config.warehousePath });
+const server = createServer(createHandler({ config, auth, reports: createReports(config), warehouse }));
 server.requestTimeout = 120000;
 server.headersTimeout = 15000;
 server.listen(config.port, () => console.log(`Walrus portal listening on ${config.port}`));

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "groups": {
+    "g-aaaaaaaaaaaa": {
+      "basis": "ai+options",
+      "members": [
+        {
+          "weekId": "2026-05-02-ctf-ai-cli-tools",
+          "qid": "q2"
+        },
+        {
+          "weekId": "2026-11-27-ctf-ai-cli-tools",
+          "qid": "q2"
+        }
+      ]
+    },
+    "g-bbbbbbbbbbbb": {
+      "basis": "rule-url",
+      "members": [
+        {
+          "weekId": "2026-05-02-ctf-ai-cli-tools",
+          "qid": "q1"
+        },
+        {
+          "weekId": "2026-11-27-ctf-ai-cli-tools",
+          "qid": "q1"
+        }
+      ]
+    }
+  },
+  "decisions": {}
+}

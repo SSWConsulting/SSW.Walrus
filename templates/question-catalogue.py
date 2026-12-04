@@ -24,7 +24,8 @@ def main():
     if len(sys.argv) != 2:
         sys.stderr.write("usage: question-catalogue.py <data.csv|data.xlsx>\n")
         return 1
-    rows = bc.load_rows(sys.argv[1])
+    # one row per person (a repeat submission keeps the later one), as on the dashboard
+    rows, _ = bc.load_survey_rows(sys.argv[1])
     # Hold back the standing blocked question exactly as build-consolidated.py
     # does, so the Q numbers the agents see match the ones the dashboard shows.
     blocker_cols = [c for pair in bc.find_blocker_cols(rows) for c in pair if c]

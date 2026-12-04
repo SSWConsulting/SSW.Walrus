@@ -115,6 +115,7 @@ Survey question headers often contain URLs to SSW rules (e.g., `https://www.ssw.
 - **All bulk data on the dashboard comes straight from the raw survey file (CSV or XLSX), extracted in code by `build-consolidated.py`** (`load_rows` + `extract_survey`): individual responses, choice tallies, rating means/distributions, skip rates, people profiles, response counts. The analysis agents contribute **synthesis only** (themes, quotes, commentary, signals) — their `individualResponses`/numbers are never used for these surfaces.
 - The raw file must sit next to the `analysis/` dir (`surveys/{name}/{date}/*.csv` or `*.xlsx`). If it's missing, the script falls back to agent JSON with a LOUD "UNVERIFIED" warning — fix the data path, never ship that.
 - `consolidationNotes.bulkDataSource` records which file the run bound to.
+- **One answer per person.** When someone submits the form more than once, only their **later** submission counts (by Completion time, else file order; matched by email, else name; anonymous rows are never merged). `load_survey_rows` does this once for every count, the question catalogue the agents read, and `walrus.db`, so a number on the dashboard matches the cross-survey history. `consolidationNotes.repeatSubmissions` records how many rows were dropped.
 
 ### Quote verification (anti-hallucination gate)
 - Quotes the agents surface (theme `allQuotes`, notable quotes, standouts) are still LLM-selected text, so `build-consolidated.py` verifies **each one against the respondent's own cells in the raw file**. Verbatim text passes; near-matches (fixed typo, trimmed) are **repaired back to the real cell text**; anything unverifiable is **dropped** and reported on stderr + in `consolidationNotes.quoteVerification` (`checked`/`repaired`/`dropped`/`droppedItems`).
@@ -185,7 +186,7 @@ The dashboard is an **episode in chapters**: a reader (or the two hosts recordin
 - DO NOT repeat the same point across chapters. Each piece of information appears in exactly one chapter.
 - **Every number and quote carries its question tag** (`Q4`), pointing back to "What we asked" in Chapter 1. A quote that can't be placed in one answer cell is dropped by `build-consolidated.py`, never shown untagged.
 - **Percentages are computed in code** and leave out N/A answers per question, with the base shown ("25 of 41 devs"; "devs" only when the N/A option is a "not a dev" option, else "who answered"). Agents never do their own arithmetic for a headline.
-- Use whole numbers for all stats
+- Use whole numbers for all stats (percentages, counts, bases). The one exception: a 1-5 rating's average keeps one decimal ("Average 4.7/5"), on the dashboards and the portal alike, because rounding would turn 4.3 and 4.6 into 4 and 5
 - Avoid average marks like 7/10 — be more decisive, giving 6/10 or 8/10
 - Use Australian date format (DD/MM/YYYY) for all dates
 - A score of 7/10 is NOT good in surveys — it's mediocre. Real satisfaction starts at 8+.

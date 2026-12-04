@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+/**
+ * rebuild-warehouse.js — rebuild walrus.db from every stored week and upload it.
+ *
+ * Steps, in order:
+ *   1. Download from the private `data` container: weeks/{weekId}/week.json + consolidated.json,
+ *      derived/*.json (the AI label caches) and roster.json. Not analysis/*, not walrus.db.
+ *   2. Enrich (best-effort): python3 templates/enrich-warehouse.py DATA_DIR, when that file exists.
+ *   3. Roster (best-effort): python3 templates/fetch-roster.py DATA_DIR.
+ *   4. Build: python3 templates/build-warehouse.py DATA_DIR OUT_DB. A failure stops here and
+ *      uploads nothing, so the portal keeps serving the previous walrus.db.
+ *   5. Upload the derived caches and roster.json that steps 2–3 changed, then walrus.db last.
+ *
+ * The job calls rebuildWarehouse() after each weekly run; after the back-fill run it by hand:
+ *   node scripts/rebuild-warehouse.js --account <storage account> [--no-enrich] [--work-dir DIR]
+ *
+ * Auth (CLI): az login / DefaultAzureCredential with Blob Data Contributor on the account.
+ * Env: DATA_CONTAINER (default `data`), STORAGE_SUFFIX (default core.windows.net).
+ */
+
+const { execFile } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const REPO_ROOT = path.join(__dirname, '..');
+const MINUTE = 60 * 1000;
+const TIMEOUTS = { enrich: 10 * MINUTE, roster: 3 * MINUTE, build: 5 * MINUTE };
+
+// Blobs the build reads. Everything else in `data` (analysis/*, walrus.db) stays put.
+const WANTED = [
+  /^weeks\/[^/]+\/(week|consolidated)\.json$/,
+  /^derived\/[^/]+\.json$/,
+  /^roster\.json$/,
+];
+
+function wanted(name) {
+  if (name.split('/').some((part) => part === '..' || part === '.' || part === '')) return false;
+  return WANTED.some((re) => re.test(name));
+}
+
+/** Run a command; never rejects. Resolves { code, stdout, stderr }. */
+function defaultRun(cmd, args, { cwd, timeout } = {}) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { cwd, timeout, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
+      resolve({ code, stdout: String(stdout || ''), stderr: String(stderr || '') || (err && !stdout ? err.message : '') });
+    });
+  });
+}
+
+function dataContainerFor(account, credential) {
+  const { BlobServiceClient } = require('@azure/storage-blob');
+  const suffix = process.env.STORAGE_SUFFIX || 'core.windows.net';
+  return new BlobServiceClient(`https://${account}.blob.${suffix}`, credential)
+    .getContainerClient(process.env.DATA_CONTAINER || 'data');
+}
+
+const digest = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
+function cacheFiles(dataDir) {
+  const out = {};
+  const derived = path.join(dataDir, 'derived');
+  if (fs.existsSync(derived)) {
+    for (const f of fs.readdirSync(derived)) {
+      if (f.endsWith('.json')) out[`derived/${f}`] = digest(path.join(derived, f));
+    }
+  }
+  const roster = path.join(dataDir, 'roster.json');
+  if (fs.existsSync(roster)) out['roster.json'] = digest(roster);
+  return out;
+}
+
+const tail = (s) => String(s || '').trim().split('\n').slice(-5).join(' | ').slice(0, 800);
+
+async function rebuildWarehouse({
+  account,
+  credential,
+  workDir,
+  logger = console,
+  enrich = true,
+  // seams for tests
+  container,
+  run = defaultRun,
+  repoRoot = REPO_ROOT,
+  python = process.env.PYTHON || 'python3',
+} = {}) {
+  const data = container || dataContainerFor(account, credential);
+  const work = workDir || fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-warehouse-'));
+  const dataDir = path.join(work, 'data');
+  const outDb = path.join(work, 'walrus.db');
+  fs.rmSync(dataDir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(dataDir, 'weeks'), { recursive: true });
+  fs.mkdirSync(path.join(dataDir, 'derived'), { recursive: true });
+  fs.rmSync(outDb, { force: true });
+
+  // 1. download
+  let weekFiles = 0;
+  let downloaded = 0;
+  for await (const blob of data.listBlobsFlat()) {
+    if (!wanted(blob.name)) continue;
+    const dest = path.join(dataDir, ...blob.name.split('/'));
+    if (!dest.startsWith(dataDir + path.sep)) continue;
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, await data.getBlobClient(blob.name).downloadToBuffer());
+    downloaded += 1;
+    if (blob.name.endsWith('/consolidated.json')) weekFiles += 1;
+  }
+  logger.info(`[warehouse] downloaded ${downloaded} files (${weekFiles} weeks)`);
+  if (weekFiles === 0) return { ok: false, reason: 'no stored weeks in the data container' };
+  const before = cacheFiles(dataDir);
+
+  const py = (step, script, args) => run(python, [path.join(repoRoot, 'templates', script), ...args],
+    { cwd: repoRoot, timeout: TIMEOUTS[step] });
+
+  // 2. enrich (another workstream's script; optional)
+  const enrichScript = path.join(repoRoot, 'templates', 'enrich-warehouse.py');
+  if (enrich && fs.existsSync(enrichScript)) {
+    const r = await py('enrich', 'enrich-warehouse.py', [dataDir]);
+    if (r.code !== 0) logger.warn(`[warehouse] enrich failed (exit ${r.code}); building with the cached labels: ${tail(r.stderr)}`);
+  }
+
+  // 3. roster
+  const roster = await py('roster', 'fetch-roster.py', [dataDir]);
+  if (roster.code !== 0) logger.warn(`[warehouse] roster fetch failed (exit ${roster.code}); keeping the last roster: ${tail(roster.stderr)}`);
+
+  // 4. build
+  const build = await py('build', 'build-warehouse.py', [dataDir, outDb]);
+  if (build.code !== 0 || !fs.existsSync(outDb)) {
+    return { ok: false, reason: `build failed (exit ${build.code}): ${tail(build.stderr)}` };
+  }
+  let summary = {};
+  try {
+    summary = JSON.parse(build.stdout.trim().split('\n').pop());
+  } catch {
+    summary = {};
+  }
+  if (!summary.weeks) return { ok: false, reason: 'build produced no weeks; not uploading' };
+
+  // 5. upload changed caches, then the DB last (readers only ever see a complete file)
+  const after = cacheFiles(dataDir);
+  for (const [name, hash] of Object.entries(after)) {
+    if (before[name] === hash) continue;
+    await data.getBlockBlobClient(name).uploadData(fs.readFileSync(path.join(dataDir, ...name.split('/'))),
+      { blobHTTPHeaders: { blobContentType: 'application/json' } });
+  }
+  await data.getBlockBlobClient('walrus.db').uploadData(fs.readFileSync(outDb),
+    { blobHTTPHeaders: { blobContentType: 'application/vnd.sqlite3' } });
+  logger.info(`[warehouse] uploaded walrus.db (${summary.weeks} weeks, ${summary.people ?? '?'} people)`);
+  return { ok: true, summary };
+}
+
+function parseArgs(argv) {
+  const args = {};
+  for (let i = 0; i < argv.length; i++) {
+    if (!argv[i].startsWith('--')) continue;
+    const key = argv[i].slice(2);
+    if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) args[key] = argv[++i];
+    else args[key] = true;
+  }
+  return args;
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (!args.account || args.account === true) {
+    console.error('Usage: node scripts/rebuild-warehouse.js --account <storage account> [--no-enrich] [--work-dir DIR]');
+    process.exit(2);
+  }
+  const { DefaultAzureCredential } = require('@azure/identity');
+  const result = await rebuildWarehouse({
+    account: args.account,
+    credential: new DefaultAzureCredential(),
+    workDir: typeof args['work-dir'] === 'string' ? args['work-dir'] : undefined,
+    enrich: !args['no-enrich'],
+  });
+  console.log(JSON.stringify(result));
+  process.exit(result.ok ? 0 : 1);
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(`[warehouse] ${err.stack || err}`);
+    process.exit(1);
+  });
+}
+
+module.exports = { rebuildWarehouse, defaultRun, wanted };

@@ -38,6 +38,14 @@ ROWS = [
      "A bicep linter hook that runs before every commit.", "5. No - had a good week", ""],
     ["5", "Eve Park", "eve@example.com", "4", "6. Claude Code;", "6. Claude Code",
      "Migrated our test scripts to a skill.", "5. No - had a good week", ""],
+    # an anonymous Forms row: no name, Email "anonymous"
+    ["6", "", "anonymous", "2", "1. Copilot CLI;", "1. Copilot CLI",
+     "Not for me.", "5. No - had a good week", ""],
+    ["7", "", "anonymous", "5", "6. Claude Code;", "6. Claude Code",
+     "Use it daily.", "5. No - had a good week", ""],
+    # a single-select "Other" write-in that happens to contain ";"
+    ["8", "Finn Hale", "finn@example.com", "4", "6. Claude Code;", "Aider; with a local model",
+     "", "5. No - had a good week", ""],
 ]
 QUANT = {"metadata": {"topic": "AI CLI tools"}}
 QUAL = {"themes": []}
@@ -116,6 +124,24 @@ def test_respondent_person_keys(c):
     assert person(c, "Dan Wu")["personKey"] == "name:dan wu"
 
 
+def test_nameless_rows_get_no_person_key(c):
+    # never one fake person "—" spanning every anonymous week
+    assert bc.person_key("anonymous", "—") is None
+    assert bc.person_key("", "") is None
+    assert bc.person_key(None, "[SSW]") is None
+    nameless = [p for p in c["people"]["respondents"] if p["name"] == "—"]
+    for p in nameless:
+        assert p["personKey"] is None and p["answers"] == [], p
+    assert all(p["personKey"] for p in c["people"]["respondents"] if p["name"] != "—")
+
+
+def test_single_select_write_in_is_one_option(c):
+    qids = {q["qid"]: q for q in c["context"]["questions"]}
+    finn = person(c, "Finn Hale")
+    single = [a for a in finn["answers"] if qids[a["qid"]]["type"] == "single-select"]
+    assert [a["options"] for a in single] == [["Aider; with a local model"]], single
+
+
 def test_blockers_carry_person_key(c):
     b = c["blockers"]
     assert [p["personKey"] for p in b["people"]] == [sha("jane@example.com")], b["people"]
@@ -135,6 +161,8 @@ def main():
     c = json.loads(raw)
     test_answers_cover_every_answered_qid(c)
     test_respondent_person_keys(c)
+    test_nameless_rows_get_no_person_key(c)
+    test_single_select_write_in_is_one_option(c)
     test_blockers_carry_person_key(c)
     test_email_never_in_output(raw)
     print("test_person_keys: OK")

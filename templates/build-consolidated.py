@@ -1150,12 +1150,18 @@ def _find_email_col(headers):
 
 def person_key(email, name):
     """sha256(lower(trim(email))) hex, else "name:" + normalised name
-    (lower-case, [SSW]-style tag stripped, whitespace collapsed)."""
+    (lower-case, [SSW]-style tag stripped, whitespace collapsed).
+
+    None when there is neither an address nor a name (an anonymous Forms row,
+    shown as "—"): such rows must never merge into one fake person across weeks."""
     e = str(email or "").strip().lower()
     if "@" in e:
         return hashlib.sha256(e.encode("utf-8")).hexdigest()
     n = re.sub(r"\s*\[[^\]]*\]", " ", str(name or ""))
-    return "name:" + re.sub(r"\s+", " ", n).strip().lower()
+    n = re.sub(r"\s+", " ", n).strip().lower()
+    if not n or n == "—":
+        return None
+    return "name:" + n
 
 
 def email_by_name(rows):
@@ -1202,11 +1208,16 @@ def build_answers(extracted, name):
             raw = r.get("value")
             if kind == "rating":
                 ans = {"qid": q["id"], "value": _answer_value(raw), "text": None, "options": None}
-            else:
+            elif kind == "multi-select":
                 opts = [o.strip() for o in str(raw or "").split(";") if o.strip()]
                 if not opts:
                     continue
                 ans = {"qid": q["id"], "value": None, "text": None, "options": opts}
+            else:                                 # single-select: one option, even with a ";"
+                opt = str(raw or "").strip()
+                if not opt:
+                    continue
+                ans = {"qid": q["id"], "value": None, "text": None, "options": [opt]}
             by_qid[q["id"]] = ans
     return list(by_qid.values())
 
@@ -1265,7 +1276,8 @@ def build_people(question_breakdown, free_text, survey_label, extracted=None, em
         p["responseCount"] = len(p["numericResponses"]) + len(p["textResponses"])
         p["flags"] = []
         p["personKey"] = person_key((emails or {}).get(p["name"]), p["name"])
-        p["answers"] = build_answers(extracted, p["name"])
+        # "—" pools every nameless row, so it has no identity and no answers to keep
+        p["answers"] = build_answers(extracted, p["name"]) if p["personKey"] else []
         respondents.append(p)
 
     # mechanical flags: highest / lowest average among those with numeric answers

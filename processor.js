@@ -12,6 +12,7 @@
 
 const { spawn } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { DefaultAzureCredential } = require('@azure/identity');
 const { BlobServiceClient } = require('@azure/storage-blob');
@@ -27,7 +28,14 @@ const {
   claudeLoginError,
   noDashboardError,
   formatRunUsage,
+  weekManifest,
+  persistWeek,
+  findAnalysisDir,
+  recordHistory,
   RESULTS_CONTAINER,
+  DATA_CONTAINER,
+  RAW_CONTAINER,
+  HISTORY_TIMEOUT_MS,
 } = require('./processor-lib');
 
 const INBOX_CONTAINER = 'survey-inbox';
@@ -133,6 +141,13 @@ async function main() {
     const slugMatch = dashboardUrl && dashboardUrl.match(/\/([^/]+)\/?$/);
     const deployedSlug = (slugMatch && slugMatch[1]) || surveyName;
 
+    // 3a. Keep the week for the cross-survey pages: store its export and
+    // structured data, then rebuild walrus.db. Best-effort and time-capped — the
+    // dashboard has shipped, so a storage failure only adds a warning to the result.
+    const history = await saveHistory({
+      credential, weekId: surveyName, deployedSlug, dashboardUrl, fileName, rawPath: localPath,
+    });
+
     // 3b. Recap walkthrough — a SEPARATE phase (the record-walkthrough skill).
     // Best-effort: it records the recap, re-embeds it, and re-deploys to the same
     // URL — a failure here never affects the already-shipped dashboard.
@@ -160,10 +175,14 @@ async function main() {
       dashboardUrl,
       meta,
       email,
+      historyWarning: history.warning,
     }));
     console.log(`[processor] Wrote result ${RESULTS_CONTAINER}/${resultBlob}`);
 
     console.log('[processor] Done!');
+    // A timed-out history step may still hold the event loop open; don't let it
+    // keep the job replica alive once the result is written.
+    if (history.timedOut) process.exit(0);
   } catch (error) {
     console.error(`[processor] Fatal error: ${error.message}`);
     // Best-effort: give the Logic App's alert the reason. A missing result still alerts.
@@ -179,6 +198,57 @@ async function main() {
     }
     process.exit(1);
   }
+}
+
+// Store the week under data/weeks/{weekId}/ (+ the export under raw/) and
+// rebuild walrus.db. Needs the dashboard storage account (the Container App Job
+// sets it); a local run without it skips the step. Returns { warning, timedOut }.
+async function saveHistory({ credential, weekId, deployedSlug, dashboardUrl, fileName, rawPath }) {
+  const account = process.env.DASHBOARD_STORAGE_ACCOUNT;
+  if (!account) {
+    console.log('[history] DASHBOARD_STORAGE_ACCOUNT not set — week not stored, walrus.db not rebuilt');
+    return { warning: null, timedOut: false };
+  }
+  const aborter = new AbortController();
+  let warning;
+  try {
+    const service = new BlobServiceClient(`https://${account}.blob.${STORAGE_SUFFIX}`, credential);
+    const dataContainer = service.getContainerClient(process.env.DATA_CONTAINER || DATA_CONTAINER);
+    const rawContainer = service.getContainerClient(process.env.RAW_CONTAINER || RAW_CONTAINER);
+    // The warehouse builder ships separately; until it's in the image the week
+    // is still stored, so a later rebuild picks it up.
+    const rebuilder = path.join(__dirname, 'scripts', 'rebuild-warehouse.js');
+    const rebuild = fs.existsSync(rebuilder)
+      ? () => require(rebuilder).rebuildWarehouse({
+        account,
+        credential,
+        workDir: fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-warehouse-')),
+        logger: console,
+        signal: aborter.signal,
+      })
+      : null;
+    warning = await recordHistory({
+      persist: async () => {
+        // phase 2 renders under the blob name, so fall back to it
+        const analysisDir = findAnalysisDir(deployedSlug) || findAnalysisDir(weekId);
+        if (!analysisDir) throw new Error(`no surveys/${deployedSlug}/*/analysis/consolidated.json`);
+        const manifest = weekManifest({
+          weekId, dashboardSlug: deployedSlug, dashboardUrl, fileName,
+          analysisDateDir: path.dirname(analysisDir),
+        });
+        const stored = await persistWeek({ dataContainer, rawContainer, weekId, rawPath, analysisDir, manifest });
+        console.log(`[history] Stored week ${weekId} (${stored.length} blobs)`);
+      },
+      rebuild,
+      timeoutMs: Number(process.env.HISTORY_TIMEOUT_MS) || HISTORY_TIMEOUT_MS,
+    });
+  } catch (err) {
+    warning = `History step failed: ${err.message}`;
+    console.warn(`[history] ${warning}`);
+  }
+  const timedOut = Boolean(warning && /timed out/.test(warning));
+  if (timedOut) aborter.abort();
+  return { warning, timedOut };
 }
 
 async function downloadInbox(account, credential, blobName, fileName) {

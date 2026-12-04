@@ -51,6 +51,7 @@ test('test_payload_keeps_null_dashboard_url', () => {
     message: 'm',
     emailHtml: 'h',
     error: null,
+    historyWarning: null,
   });
 });
 
@@ -149,4 +150,200 @@ test('test_run_usage_sums_every_model', () => {
 test('test_run_usage_empty_without_data', () => {
   const { formatRunUsage } = require('../processor-lib');
   assert.equal(formatRunUsage({ type: 'result' }), '');
+});
+
+// ---- cross-survey history: persist the week + rebuild the warehouse ----
+
+// A ContainerClient stand-in that records every upload by blob name.
+function fakeContainer() {
+  const blobs = new Map();
+  return {
+    blobs,
+    getBlockBlobClient(name) {
+      return {
+        async upload(body, length, opts) {
+          blobs.set(name, { body: String(body), length, contentType: opts?.blobHTTPHeaders?.blobContentType });
+        },
+        async uploadFile(file, opts) {
+          blobs.set(name, { body: fs.readFileSync(file, 'utf8'), file, contentType: opts?.blobHTTPHeaders?.blobContentType });
+        },
+      };
+    },
+  };
+}
+
+function fakeWeek(root, slug = 'ai-cli-tools', date = '2026-11-27') {
+  const dir = path.join(root, 'surveys', slug, date);
+  const analysis = path.join(dir, 'analysis');
+  fs.mkdirSync(analysis, { recursive: true });
+  for (const f of ['consolidated.json', 'quantitative.json', 'qualitative.json', 'context.json']) {
+    fs.writeFileSync(path.join(analysis, f), JSON.stringify({ f }));
+  }
+  fs.writeFileSync(path.join(analysis, 'notes.txt'), 'not json');
+  const raw = path.join(root, 'downloads', '2026-11-27-ctf-ai-cli-tools.xlsx');
+  fs.mkdirSync(path.dirname(raw), { recursive: true });
+  fs.writeFileSync(raw, 'raw-bytes');
+  return { analysis, raw };
+}
+
+test('weekManifest builds version-1 week.json', () => {
+  const { weekManifest } = require('../processor-lib');
+  const m = weekManifest({
+    weekId: '2026-11-27-ctf-ai-cli-tools',
+    dashboardSlug: 'ai-cli-tools',
+    dashboardUrl: 'https://walrus.example/ai-cli-tools/',
+    fileName: '2026-11-27 CTF AI CLI tools.xlsx',
+    analysisDateDir: '/w/surveys/ai-cli-tools/2026-11-30',
+    now: new Date('2026-12-01T00:12:00.456Z'),
+  });
+  assert.deepEqual(m, {
+    version: 1,
+    weekId: '2026-11-27-ctf-ai-cli-tools',
+    surveyDate: '2026-11-27',
+    dashboardSlug: 'ai-cli-tools',
+    dashboardUrl: 'https://walrus.example/ai-cli-tools/',
+    fileName: '2026-11-27 CTF AI CLI tools.xlsx',
+    processedAt: '2026-12-01T00:12:00Z',
+  });
+});
+
+test('weekManifest falls back to the analysis date folder when weekId has no date', () => {
+  const { weekManifest } = require('../processor-lib');
+  const m = weekManifest({
+    weekId: 'ctf-ai-cli-tools', dashboardSlug: 's', dashboardUrl: 'u', fileName: 'f.xlsx',
+    analysisDateDir: '/w/surveys/s/2026-11-30', now: new Date('2026-12-01T00:00:00Z'),
+  });
+  assert.equal(m.surveyDate, '2026-11-30');
+});
+
+test('weekBlobNames lists raw + data paths', () => {
+  const { weekBlobNames } = require('../processor-lib');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-'));
+  try {
+    const { analysis, raw } = fakeWeek(root);
+    const names = weekBlobNames('2026-11-27-ctf-ai-cli-tools', raw, analysis);
+    assert.deepEqual(names.raw, { name: '2026-11-27-ctf-ai-cli-tools.xlsx', file: raw });
+    assert.deepEqual(names.data.map((d) => d.name), [
+      'weeks/2026-11-27-ctf-ai-cli-tools/consolidated.json',
+      'weeks/2026-11-27-ctf-ai-cli-tools/analysis/context.json',
+      'weeks/2026-11-27-ctf-ai-cli-tools/analysis/qualitative.json',
+      'weeks/2026-11-27-ctf-ai-cli-tools/analysis/quantitative.json',
+    ]);
+    assert.equal(names.data[0].file, path.join(analysis, 'consolidated.json'));
+    assert.equal(names.manifest, 'weeks/2026-11-27-ctf-ai-cli-tools/week.json');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('persistWeek overwrites same weekId', async () => {
+  const { persistWeek, weekManifest } = require('../processor-lib');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-'));
+  try {
+    const { analysis, raw } = fakeWeek(root);
+    const dataContainer = fakeContainer();
+    const rawContainer = fakeContainer();
+    const weekId = '2026-11-27-ctf-ai-cli-tools';
+    const run = (slug) => persistWeek({
+      dataContainer, rawContainer, weekId, rawPath: raw, analysisDir: analysis,
+      manifest: weekManifest({ weekId, dashboardSlug: slug, dashboardUrl: `https://w/${slug}/`,
+        fileName: 'f.xlsx', analysisDateDir: path.dirname(analysis), now: new Date() }),
+    });
+    await run('ai-cli-tools');
+    const first = [...dataContainer.blobs.keys()].sort();
+    await run('ai-cli-tools-v2');
+    assert.deepEqual([...dataContainer.blobs.keys()].sort(), first, 'same paths, nothing added');
+    assert.deepEqual([...rawContainer.blobs.keys()], ['2026-11-27-ctf-ai-cli-tools.xlsx']);
+    const week = JSON.parse(dataContainer.blobs.get(`weeks/${weekId}/week.json`).body);
+    assert.equal(week.dashboardSlug, 'ai-cli-tools-v2');
+    assert.equal(dataContainer.blobs.get(`weeks/${weekId}/week.json`).contentType, 'application/json');
+    assert.equal(rawContainer.blobs.get('2026-11-27-ctf-ai-cli-tools.xlsx').body, 'raw-bytes');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('persistWeek writes week.json last', async () => {
+  const { persistWeek } = require('../processor-lib');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-'));
+  try {
+    const { analysis, raw } = fakeWeek(root);
+    const dataContainer = fakeContainer();
+    await persistWeek({ dataContainer, rawContainer: fakeContainer(), weekId: 'w', rawPath: raw,
+      analysisDir: analysis, manifest: { version: 1, weekId: 'w' } });
+    const order = [...dataContainer.blobs.keys()];
+    assert.equal(order[order.length - 1], 'weeks/w/week.json');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('findAnalysisDir picks the newest dated folder with a consolidated.json', () => {
+  const { findAnalysisDir } = require('../processor-lib');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-'));
+  try {
+    fakeWeek(root, 's', '2026-11-20');
+    fakeWeek(root, 's', '2026-11-27');
+    fs.mkdirSync(path.join(root, 'surveys', 's', '2026-12-01', 'analysis'), { recursive: true });
+    assert.equal(findAnalysisDir('s', root), path.join(root, 'surveys', 's', '2026-11-27', 'analysis'));
+    assert.equal(findAnalysisDir('missing', root), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('recordHistory persists then rebuilds and reports no warning', async () => {
+  const { recordHistory } = require('../processor-lib');
+  const calls = [];
+  const warning = await recordHistory({
+    persist: async () => { calls.push('persist'); },
+    rebuild: async () => { calls.push('rebuild'); return { ok: true }; },
+    timeoutMs: 1000,
+    logger: { log() {}, warn() {} },
+  });
+  assert.deepEqual(calls, ['persist', 'rebuild']);
+  assert.equal(warning, null);
+});
+
+test('recordHistory turns failures into a warning instead of throwing', async () => {
+  const { recordHistory } = require('../processor-lib');
+  const quiet = { log() {}, warn() {} };
+  let rebuilt = false;
+  const w1 = await recordHistory({
+    persist: async () => { throw new Error('403 AuthorizationPermissionMismatch'); },
+    rebuild: async () => { rebuilt = true; return { ok: true }; },
+    timeoutMs: 1000, logger: quiet,
+  });
+  assert.match(w1, /403 AuthorizationPermissionMismatch/);
+  assert.equal(rebuilt, false, 'no rebuild when the week was not stored');
+  const w2 = await recordHistory({
+    persist: async () => {},
+    rebuild: async () => ({ ok: false, reason: 'build failed' }),
+    timeoutMs: 1000, logger: quiet,
+  });
+  assert.match(w2, /build failed/);
+});
+
+test('recordHistory skips the rebuild when the warehouse builder is not installed', async () => {
+  const { recordHistory } = require('../processor-lib');
+  const warning = await recordHistory({ persist: async () => {}, rebuild: null, timeoutMs: 1000,
+    logger: { log() {}, warn() {} } });
+  assert.equal(warning, null);
+});
+
+test('recordHistory gives up after the time cap', async () => {
+  const { recordHistory } = require('../processor-lib');
+  const warning = await recordHistory({
+    persist: async () => {},
+    rebuild: () => new Promise(() => {}),
+    timeoutMs: 20,
+    logger: { log() {}, warn() {} },
+  });
+  assert.match(warning, /timed out/);
+});
+
+test('payload carries historyWarning when the history step failed', () => {
+  const p = buildResultPayload({ notificationType: 'completed', surveyName: 's', fileName: 'f',
+    historyWarning: 'Could not store the week: boom' });
+  assert.equal(p.historyWarning, 'Could not store the week: boom');
 });

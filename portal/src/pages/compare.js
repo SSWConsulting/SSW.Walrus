@@ -54,17 +54,34 @@ export function optionOrder(question, answers) {
   return order;
 }
 
-// Choice distribution on `order`: { base, rows: [{ label, count, percent }] }. Base = people who picked
-// anything; a multi-select person counts once in the base and once per option they picked.
-export function choiceDistribution(answers, order) {
-  const picked = answers.map((a) => parseJson(a.options_json, [])).filter((o) => Array.isArray(o) && o.length);
+// The options that mean "not applicable" ("I'm not a dev"), from questions.na_options_json.
+export const naOptionsOf = (question) => parseJson(question?.na_options_json, []).map(String);
+
+// Choice distribution on `order`: { base, leftOut, rows: [{ label, count, percent }] }.
+// N/A picks are left out of the base and get no row, as on the dashboards (CLAUDE.md); leftOut counts
+// the people whose only picks were N/A. Base = people with at least one other pick; a multi-select
+// person counts once in the base and once per option they picked.
+export function choiceDistribution(answers, order, naOptions = []) {
+  const na = new Set(naOptions.map(String));
+  const lists = answers.map((a) => parseJson(a.options_json, [])).filter((o) => Array.isArray(o) && o.length).map((o) => o.map(String));
+  const picked = lists.map((o) => o.filter((x) => !na.has(x))).filter((o) => o.length);
   const base = picked.length;
-  const rows = order.map((label) => {
-    const count = picked.filter((o) => o.map(String).includes(label)).length;
+  const rows = order.filter((label) => !na.has(label)).map((label) => {
+    const count = picked.filter((o) => o.includes(label)).length;
     return { label, count, percent: pct(count, base) };
   });
-  return { base, rows };
+  return { base, leftOut: lists.length - base, rows };
 }
+
+// The base a set of percentages is out of: "6 answered", or "5 devs · 1 left out (Not a dev)".
+// "devs" only when the N/A option is a "not a dev" option (CLAUDE.md).
+export function baseLabel({ base, leftOut = 0 }, naOptions = []) {
+  const devs = naOptions.some((o) => /not\s+(a\s+)?dev/i.test(o));
+  const noun = devs ? (base === 1 ? 'dev' : 'devs') : 'answered';
+  return `${base} ${noun}${leftOut ? ` · ${leftOut} left out (${naOptions.join(', ')})` : ''}`;
+}
+
+export const nothingToCount = '<p class="muted small">Nothing left to count here.</p>';
 
 // Rating distribution, highest score first: { base, mean, rows }. `top` lets two weeks share rows.
 export const ratingTop = (answers) => Math.max(5, ...answers.map((a) => (a.value_num == null ? 0 : Math.round(a.value_num))));
@@ -95,7 +112,7 @@ const BASIS = {
 
 const membersOf = (db, groupId) => db.prepare(`
   SELECT g.week_id, g.qid, g.basis, w.survey_date, w.topic, w.dashboard_slug,
-         q.number, q.type, q.text, q.summary, q.options_json
+         q.number, q.type, q.text, q.summary, q.options_json, q.na_options_json
   FROM question_groups g
   JOIN weeks w ON w.week_id = g.week_id
   JOIN questions q ON q.week_id = g.week_id AND q.qid = g.qid
@@ -134,10 +151,12 @@ function groupPage(db, user, groupId) {
   const answers = members.map((m) => answersOf(db, m.week_id, m.qid));
 
   // One shared row order for every column, so the same option sits on the same line in each week.
+  // An option that is N/A in any week gets no row in any week.
+  const naAny = new Set(members.flatMap(naOptionsOf));
   let order = [];
   if (isChoice(type)) {
     for (let i = 0; i < members.length; i += 1) {
-      for (const o of optionOrder(members[i], answers[i])) if (!order.includes(o)) order.push(o);
+      for (const o of optionOrder(members[i], answers[i])) if (!order.includes(o) && !naAny.has(o)) order.push(o);
     }
   }
   const top = type === 'rating' ? Math.max(...answers.map((a) => ratingTop(a))) : 0;
@@ -147,10 +166,13 @@ function groupPage(db, user, groupId) {
     let bars = '';
     if (isChoice(type)) {
       const own = optionOrder(m, answers[i]);
-      const d = choiceDistribution(answers[i], order);
+      const na = naOptionsOf(m);
+      const d = choiceDistribution(answers[i], order, na);
       const rows = d.rows.map((row) => (own.includes(row.label) ? row : { ...row, notAsked: true }));
-      stats = `${d.base} answered`;
-      bars = barList(rows) + (rows.some((row) => row.notAsked) ? '<p class="muted small not-asked-note">– not an option that week</p>' : '');
+      stats = escapeHtml(baseLabel(d, na));
+      bars = d.base
+        ? barList(rows) + (rows.some((row) => row.notAsked) ? '<p class="muted small not-asked-note">– not an option that week</p>' : '')
+        : nothingToCount;
     } else if (type === 'rating') {
       const d = ratingDistribution(answers[i], top);
       stats = `${d.base} answered${d.mean ? ` · Mean ${d.mean}` : ''}`;
@@ -173,6 +195,7 @@ ${bars}
   const notes = [
     BASIS[members[members.length - 1].basis] || '',
     "Each week's percentages are out of the people who answered that week.",
+    naAny.size ? `Answers of ${[...naAny].join(', ')} are left out of every base, as on the dashboards.` : '',
     type === 'multi-select' ? 'People could pick more than one option, so a week can add up to more than 100%.' : '',
     type === 'free-text' ? 'Written answers are not charted; open each week to read them.' : '',
   ].filter(Boolean).map(escapeHtml).join(' ');

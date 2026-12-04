@@ -100,9 +100,9 @@ function rulesDb() {
   const db = fixtureDb();
   db.exec(`
     INSERT INTO questions VALUES
-     ('2026-11-27-ctf-ai-cli-tools', 'qt2', 4, 'free-text', 'rule', 'What would you change in the rule?', 'Rule changes', '[]', 'https://www.ssw.com.au/rules/ai-cli-tools'),
-     ('2026-05-02-ctf-ai-cli-tools', 'qt2', 4, 'free-text', 'topic', 'Anything to add to https://www.ssw.com.au/rules/ai-cli-tools ?', NULL, '[]', NULL),
-     ('2026-08-14-ctf-dotnet-aspire', 'qt2', 4, 'free-text', 'rule', 'What would you change in the Aspire rule?', NULL, '[]', 'https://www.ssw.com.au/rules/dotnet-aspire');
+     ('2026-11-27-ctf-ai-cli-tools', 'qt2', 4, 'free-text', 'rule', 'What would you change in the rule?', 'Rule changes', '[]', 'https://www.ssw.com.au/rules/ai-cli-tools', '[]'),
+     ('2026-05-02-ctf-ai-cli-tools', 'qt2', 4, 'free-text', 'topic', 'Anything to add to https://www.ssw.com.au/rules/ai-cli-tools ?', NULL, '[]', NULL, '[]'),
+     ('2026-08-14-ctf-dotnet-aspire', 'qt2', 4, 'free-text', 'rule', 'What would you change in the Aspire rule?', NULL, '[]', 'https://www.ssw.com.au/rules/dotnet-aspire', '[]');
     INSERT INTO answers VALUES
      ('2026-11-27-ctf-ai-cli-tools', 'qt2', 'pk_eve', NULL, '<b>Add</b> a section on Gemini CLI', NULL),
      ('2026-11-27-ctf-ai-cli-tools', 'qt2', 'pk_finn', NULL, 'Show the cost of each tool.', NULL),
@@ -351,11 +351,11 @@ test('rule comments belong to that rule only, matched per week by rule slug', as
   db.exec(`
     -- The Aspire week also rates the AI CLI rule (an off-week rating) and asks about its own rule.
     INSERT INTO questions VALUES
-     ('${W2}', 'q9', 9, 'rating', 'rule', 'Rate the AI CLI rule too', NULL, '[]', 'https://www.ssw.com.au/rules/ai-cli-tools'),
-     ('${W2}', 'qt2', 4, 'free-text', 'rule', 'What would you change in the Aspire rule?', NULL, '[]', 'https://www.ssw.com.au/rules/dotnet-aspire'),
-     ('${W2}', 'qt3', 5, 'free-text', 'rule', 'What would you change in the AI CLI rule?', NULL, '[]', 'https://www.ssw.com.au/rules/ai-cli-tools/'),
-     ('${W3}', 'qt3', 5, 'free-text', 'topic', 'Thoughts on https://www.ssw.com.au/rules/ai-cli-tools-advanced ?', NULL, '[]', NULL),
-     ('${W1}', 'qt3', 5, 'free-text', 'topic', 'Thoughts on ssw.com.au/rules/ai-cli-tools/?ref=ctf', NULL, '[]', NULL);
+     ('${W2}', 'q9', 9, 'rating', 'rule', 'Rate the AI CLI rule too', NULL, '[]', 'https://www.ssw.com.au/rules/ai-cli-tools', '[]'),
+     ('${W2}', 'qt2', 4, 'free-text', 'rule', 'What would you change in the Aspire rule?', NULL, '[]', 'https://www.ssw.com.au/rules/dotnet-aspire', '[]'),
+     ('${W2}', 'qt3', 5, 'free-text', 'rule', 'What would you change in the AI CLI rule?', NULL, '[]', 'https://www.ssw.com.au/rules/ai-cli-tools/', '[]'),
+     ('${W3}', 'qt3', 5, 'free-text', 'topic', 'Thoughts on https://www.ssw.com.au/rules/ai-cli-tools-advanced ?', NULL, '[]', NULL, '[]'),
+     ('${W1}', 'qt3', 5, 'free-text', 'topic', 'Thoughts on ssw.com.au/rules/ai-cli-tools/?ref=ctf', NULL, '[]', NULL, '[]');
     INSERT INTO answers VALUES
      ('${W2}', 'q9', 'pk_ava', 4, NULL, NULL),
      ('${W2}', 'qt2', 'pk_dan', NULL, 'Aspire comment.', NULL),
@@ -392,4 +392,52 @@ test('insights styles keep long labels inside the card and do not use alert red'
   const rule = (sel) => (css.match(new RegExp(`(^|\\n)${sel.replace('.', '\\.')} \\{[^}]*\\}`)) || [''])[0];
   assert.doesNotMatch(rule('.rank'), /--primary|#cd4242/i, 'contrarians and gaps are not alerts');
   assert.doesNotMatch(rule('.gap-tag'), /#fef2f2|#991b1b/i);
+});
+
+// ---------- N/A answers (questions.na_options_json) ----------
+
+test('compare leaves N/A answers out of each week\'s base and shows the base', async () => {
+  const db = fixtureDb();
+  db.exec(`
+    INSERT INTO questions VALUES ('${W3}', 'q5', 5, 'single-select', 'topic', 'Have you used .NET Aspire yet?', 'Aspire use',
+      '["Yes, in production","Yes, side project","No","Not a dev"]', NULL, '["Not a dev"]');
+    INSERT INTO answers VALUES
+     ('${W3}', 'q5', 'pk_ava', NULL, NULL, '["Yes, in production"]'), ('${W3}', 'q5', 'pk_ben', NULL, NULL, '["No"]'),
+     ('${W3}', 'q5', 'pk_chloe', NULL, NULL, '["Not a dev"]'), ('${W3}', 'q5', 'pk_dan', NULL, NULL, '["Yes, in production"]'),
+     ('${W3}', 'q5', 'pk_eve', NULL, NULL, '["No"]'), ('${W3}', 'q5', 'pk_finn', NULL, NULL, '["Yes, side project"]');
+    INSERT INTO question_groups VALUES ('g-dddddddddddd', '${W2}', 'q2', 'ai+options'), ('g-dddddddddddd', '${W3}', 'q5', 'ai+options');`);
+  const [aug, nov] = columns((await get('/compare?group=g-dddddddddddd', db)).html);
+  // Chloe picked "Not a dev" both weeks: not a row, not in the base.
+  assert.deepEqual(labelsIn(aug), ['Yes, in production', 'Yes, side project', 'No']);
+  assert.deepEqual(labelsIn(nov), labelsIn(aug));
+  assert.deepEqual(valuesIn(aug), ['20%', '40%', '40%']);
+  assert.deepEqual(valuesIn(nov), ['40%', '20%', '40%']);
+  assert.match(aug, /5 devs · 1 left out \(Not a dev\)/);
+  assert.match(nov, /5 devs · 1 left out \(Not a dev\)/);
+});
+
+test('office and role lenses leave N/A answers out of each group\'s base', async () => {
+  const { html } = await get(`/insights?qid=q2&week=${W2}&by=role`);
+  const cols = columns(section(html, 'lenses'));
+  assert.deepEqual(cols.map((c) => c.slice(0, c.indexOf('"'))), ['Developers', 'Designers', 'Unknown']);
+  for (const col of cols) assert.ok(!labelsIn(col).includes('Not a dev'));
+  // Developers: Ava (side project), Ben (No).
+  assert.match(cols[0], /2 devs/);
+  assert.deepEqual(valuesIn(cols[0]), ['0%', '50%', '50%']);
+  // Designers: only Chloe, who is not a dev. Nothing to chart, and no 0% bars.
+  assert.match(cols[1], /0 devs · 1 left out \(Not a dev\)/);
+  assert.deepEqual(valuesIn(cols[1]), []);
+  // Unknown: Dan (production), Eve (No), Finn (side project).
+  assert.match(cols[2], /3 devs/);
+  assert.deepEqual(valuesIn(cols[2]), ['33%', '33%', '33%']);
+});
+
+test('a multi-select N/A pick is dropped but the person still counts for their real picks', async () => {
+  const { choiceDistribution } = await import('../src/pages/compare.js');
+  const d = choiceDistribution(
+    [{ options_json: '["Not a dev","Copilot CLI"]' }, { options_json: '["Not a dev"]' }, { options_json: '["Claude Code"]' }],
+    ['Claude Code', 'Copilot CLI'], ['Not a dev']);
+  assert.equal(d.base, 2);
+  assert.equal(d.leftOut, 1);
+  assert.deepEqual(d.rows.map((r) => r.percent), [50, 50]);
 });

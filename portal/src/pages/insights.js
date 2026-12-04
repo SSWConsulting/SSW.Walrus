@@ -1,7 +1,7 @@
 import { avatar, escapeHtml, noHistoryPage } from '../views.js';
 import { segmentMatcher } from './stub.js';
 import {
-  answersOf, barList, choiceDistribution, dmy, isChoice, isStructured, optionOrder, page, parseJson,
+  answersOf, barList, baseLabel, choiceDistribution, dmy, naOptionsOf, nothingToCount, isChoice, isStructured, optionOrder, page, parseJson,
   questionTitle, ratingDistribution, ratingTop,
 } from './compare.js';
 
@@ -32,7 +32,7 @@ function peopleMap(db) {
 
 function questionMap(db) {
   return new Map(db.prepare(`
-    SELECT q.week_id, q.qid, q.number, q.type, q.about, q.text, q.summary, q.options_json,
+    SELECT q.week_id, q.qid, q.number, q.type, q.about, q.text, q.summary, q.options_json, q.na_options_json,
            w.survey_date, w.topic, w.dashboard_slug
     FROM questions q JOIN weeks w ON w.week_id = q.week_id`).all()
     .map((q) => [`${q.week_id}/${q.qid}`, q]));
@@ -147,16 +147,20 @@ function lenses(db, people, questions, url) {
     const ordered = [...groups.entries()].sort(([a, x], [b, y]) => (a === UNKNOWN) - (b === UNKNOWN) || y.length - x.length || a.localeCompare(b));
     const order = isChoice(chosen.type) ? optionOrder(chosen, answers) : [];
     const top = chosen.type === 'rating' ? ratingTop(answers) : 0;
+    const na = naOptionsOf(chosen);
     const cols = ordered.map(([name, rows]) => {
-      const d = isChoice(chosen.type) ? choiceDistribution(rows, order) : ratingDistribution(rows, top);
-      const stats = `${d.base} answered${d.mean ? ` · Mean ${d.mean}` : ''}`;
+      const d = isChoice(chosen.type) ? choiceDistribution(rows, order, na) : ratingDistribution(rows, top);
+      const stats = `${baseLabel(d, na)}${d.mean ? ` · Mean ${d.mean}` : ''}`;
       return `<section class="card lens-col" data-col="${escapeHtml(name)}">
 <h3>${escapeHtml(name)}</h3>
-<p class="muted small">${stats}</p>
-${barList(d.rows)}
+<p class="muted small">${escapeHtml(stats)}</p>
+${d.base ? barList(d.rows) : nothingToCount}
 </section>`;
     }).join('');
-    const note = chosen.type === 'multi-select' ? ' People could pick more than one option, so a group can add up to more than 100%.' : '';
+    const note = [
+      chosen.type === 'multi-select' ? ' People could pick more than one option, so a group can add up to more than 100%.' : '',
+      isChoice(chosen.type) && na.length ? ` Answers of ${na.join(', ')} are left out, as on the dashboards.` : '',
+    ].join('');
     result = `<p class="qtext">${questionRef(chosen)}</p>
 <p class="muted small">Each group's percentages are out of the people in that group who answered.${escapeHtml(note)}</p>
 ${cols ? `<div class="compare-grid cols-${Math.min(ordered.length, 4)}">${cols}</div>` : emptyNote('Nobody answered this question.')}`;

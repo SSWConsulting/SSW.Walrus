@@ -137,6 +137,23 @@ test('--only re-renders just that week', async () => {
   assert.deepEqual(c.reportsContainer.uploads, ['two/index.html']);
 });
 
+test('when weeks share a dashboard slug, only the most recently processed one is rendered', async () => {
+  const c = setup([]);
+  const put = (weekId, slug, topic, processedAt) => {
+    c.dataContainer.blobs.set(`weeks/${weekId}/week.json`,
+      { body: Buffer.from(JSON.stringify({ version: 1, weekId, dashboardSlug: slug, processedAt })) });
+    c.dataContainer.blobs.set(`weeks/${weekId}/consolidated.json`, { body: Buffer.from(consolidated(topic)) });
+  };
+  // an old week re-run later under a slug a newer week already used
+  put('2026-05-01-ctf-old', 'shared', 'Old week, re-run last', '2026-12-03T00:00:00Z');
+  put('2026-11-27-ctf-new', 'shared', 'New week', '2026-11-30T00:00:00Z');
+  const res = await run(c);
+  assert.deepEqual(res.rendered, ['2026-05-01-ctf-old']);
+  assert.deepEqual(res.skipped, ['2026-11-27-ctf-new']);
+  assert.deepEqual(c.reportsContainer.uploads, ['shared/index.html']);
+  assert.match(c.reportsContainer.blobs.get('shared/index.html').body.toString(), /re-run last/);
+});
+
 test('exitCode is non-zero only when every week failed', () => {
   const { exitCode } = require('../scripts/rerender-dashboards');
   assert.equal(exitCode({ rendered: [], skipped: [], failed: [] }), 0);
@@ -162,4 +179,21 @@ test('the deploy workflow re-renders after the portal is deployed, and a manual 
   const manual = wf('rerender-dashboards.yml');
   assert.match(manual, /workflow_dispatch:/);
   assert.match(manual, /node scripts\/rerender-dashboards\.js --account "\$ACCOUNT"/);
+});
+
+test('--only respects a later week that owns the same slug, and an unknown weekId fails', async () => {
+  const c = setup([]);
+  for (const [weekId, at] of [['w-old', '2026-11-01T00:00:00Z'], ['w-new', '2026-12-01T00:00:00Z']]) {
+    c.dataContainer.blobs.set(`weeks/${weekId}/week.json`,
+      { body: Buffer.from(JSON.stringify({ dashboardSlug: 'shared', processedAt: at })) });
+    c.dataContainer.blobs.set(`weeks/${weekId}/consolidated.json`, { body: Buffer.from(consolidated(weekId)) });
+  }
+  const res = await run(c, { only: 'w-old' });
+  assert.deepEqual(res.rendered, []);
+  assert.deepEqual(res.skipped, ['w-old']);
+  assert.equal(c.reportsContainer.uploads.length, 0);
+  const typo = await run(c, { only: 'w-typo' });
+  assert.deepEqual(typo.failed.map((f) => f.weekId), ['w-typo']);
+  const { exitCode } = require('../scripts/rerender-dashboards');
+  assert.equal(exitCode(typo), 1);
 });

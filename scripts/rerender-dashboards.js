@@ -10,7 +10,8 @@
  *   - Only index.html is uploaded. The recap video and its poster are never touched; when
  *     they exist in reports/{slug}/, zero-byte placeholders of the same names are put next to
  *     the temporary index.html so the renderer still embeds the player.
- *   - A week without a dashboardSlug in its week.json is skipped.
+ *   - A week without a dashboardSlug in its week.json is skipped. When several weeks share
+ *     a slug, only the one processed most recently (week.json processedAt) is rendered.
  *   - A week that fails is logged and skipped. The run exits non-zero only when every week
  *     it tried failed.
  *
@@ -106,23 +107,56 @@ async function rerenderDashboards({
   workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-rerender-')),
 }) {
   const result = { rendered: [], skipped: [], failed: [] };
-  const weeks = (await storedWeeks(dataContainer)).filter((id) => !only || id === only);
-  if (only && weeks.length === 0) logger.warn(`[rerender] no stored week ${only}`);
-  for (const weekId of weeks) {
+  const fail = (weekId, err) => {
+    result.failed.push({ weekId, error: err.message });
+    logger.error(`[rerender] ${weekId} failed: ${err.message}`);
+  };
+  const all = await storedWeeks(dataContainer);
+  if (only && !all.includes(only)) fail(only, new Error('no such stored week'));
+
+  // A dashboard folder shows one week: when several weeks name the same slug
+  // (an old week re-run under a slug a newer one used), the one processed most
+  // recently owns it, as it did when it was deployed. Ownership is decided over
+  // every stored week, even for an --only run.
+  const owner = new Map();   // slug -> { weekId, processedAt }
+  const slugOf = new Map();  // weekId -> slug, for the weeks this run renders
+  for (const weekId of all) {
+    const mine = !only || weekId === only;
+    let manifest;
     try {
-      const manifest = await readJson(dataContainer, `weeks/${weekId}/week.json`);
-      const slug = manifest.dashboardSlug;
-      if (!slug) {
+      manifest = await readJson(dataContainer, `weeks/${weekId}/week.json`);
+    } catch (err) {
+      if (mine) fail(weekId, err);
+      continue;
+    }
+    const slug = manifest.dashboardSlug;
+    if (!slug) {
+      if (mine) {
         result.skipped.push(weekId);
         logger.log(`[rerender] ${weekId}: no dashboardSlug — skipped`);
-        continue;
       }
+      continue;
+    }
+    if (mine) slugOf.set(weekId, slug);
+    const at = String(manifest.processedAt || '');
+    const cur = owner.get(slug);
+    if (!cur || at > cur.processedAt || (at === cur.processedAt && weekId > cur.weekId)) {
+      owner.set(slug, { weekId, processedAt: at });
+    }
+  }
+
+  for (const [weekId, slug] of slugOf) {
+    if (owner.get(slug).weekId !== weekId) {
+      result.skipped.push(weekId);
+      logger.log(`[rerender] ${weekId}: ${slug}/ belongs to ${owner.get(slug).weekId} (processed later) — skipped`);
+      continue;
+    }
+    try {
       await rerenderWeek({ weekId, slug, dataContainer, reportsContainer, renderer, workDir });
       result.rendered.push(weekId);
       logger.log(`[rerender] ${weekId} -> ${slug}/index.html`);
     } catch (err) {
-      result.failed.push({ weekId, error: err.message });
-      logger.error(`[rerender] ${weekId} failed: ${err.message}`);
+      fail(weekId, err);
     }
   }
   logger.log(`[rerender] ${result.rendered.length} re-rendered, ${result.skipped.length} skipped, `

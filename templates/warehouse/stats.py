@@ -10,6 +10,8 @@ computed below from the stored answers.
 - Opinion twins: for each pair, the mean agreement over the structured questions both answered
   (single-select / rating: 1 when equal else 0; multi-select: Jaccard of the option sets).
   Listed only with at least 15 shared questions.
+- N/A options (questions.na_options_json, e.g. "Not a dev") are left out of both, the way the
+  dashboards leave them out of every percentage base.
 - Topic gaps: topic tags on free-text answers, counted by distinct people and weeks, minus tags
   that match a week's own topic (topic-tags.json weekTopics, plus weeks.topic / rule_title).
   Listed only when at least 2 people raised it.
@@ -40,27 +42,37 @@ def _fmt_num(v):
 
 def _structured_answers(db):
     """{(week, qid): (type, {person: answer})} for every structured question.
-    single-select / rating answers are a string; multi-select answers are a frozenset."""
+    single-select / rating answers are a string; multi-select answers are a frozenset.
+
+    N/A options (questions.na_options_json, e.g. "Not a dev") are left out, exactly as the
+    dashboards leave them out of every base: a person who picked one has not answered that
+    question for contrarian or twin purposes — neither majority, minority nor agreeing."""
     out = {}
     rows = db.execute(
-        "SELECT a.week_id, a.qid, q.type, a.person_key, a.value_num, a.options_json "
+        "SELECT a.week_id, a.qid, q.type, q.na_options_json, a.person_key, a.value_num, a.options_json "
         "FROM answers a JOIN questions q ON q.week_id = a.week_id AND q.qid = a.qid "
         "WHERE q.type IN ('single-select', 'multi-select', 'rating')")
-    for week, qid, qtype, person, num, options_json in rows:
+    for week, qid, qtype, na_json, person, num, options_json in rows:
         if qtype == "rating":
             if num is None:
                 continue
             ans = _fmt_num(num)
         else:
-            try:
-                opts = json.loads(options_json) if options_json else []
-            except ValueError:
-                opts = []
+            na = set(map(str, _json_list(na_json)))
+            opts = [o for o in map(str, _json_list(options_json)) if o not in na]
             if not opts:
                 continue
-            ans = frozenset(map(str, opts)) if qtype == "multi-select" else str(opts[0])
+            ans = frozenset(opts) if qtype == "multi-select" else opts[0]
         out.setdefault((week, qid), (qtype, {}))[1][person] = ans
     return out
+
+
+def _json_list(text):
+    try:
+        v = json.loads(text) if text else []
+    except ValueError:
+        return []
+    return v if isinstance(v, list) else []
 
 
 def compute_contrarian(db, structured):

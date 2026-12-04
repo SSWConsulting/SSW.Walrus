@@ -80,6 +80,11 @@ def _load_json(path, default=None):
         return default
 
 
+def _strip_number(option):
+    """Strip the form's N. prefix, as options_json does: '3. Not a dev' -> 'Not a dev'."""
+    return re.sub(r"^\s*\d+\.\s*", "", str(option)).strip()
+
+
 def _qnum_int(number):
     m = re.search(r"\d+", str(number or ""))
     return int(m.group()) if m else 0
@@ -215,6 +220,11 @@ def _insert_weeks(db, weeks, alias):
             int(meta.get("responseCount") or len(respondents)),
             cons.get("overallGrade") or None, exec_sum.get("overallVerdict") or None, headline))
 
+        # N/A options ("Not a dev") per choice question: left out of every base, like the dashboards
+        na_by_qid = {}
+        for b in _as_list(cons.get("questionBreakdown")):
+            if isinstance(b, dict) and b.get("id"):
+                na_by_qid[b["id"]] = [_strip_number(o) for o in _as_list(b.get("naOptions")) if str(o).strip()]
         qids, by_number = set(), {}
         for q in _as_list(ctx.get("questions")):
             if not isinstance(q, dict) or not q.get("qid"):
@@ -224,10 +234,14 @@ def _insert_weeks(db, weeks, alias):
             about = classify_about(qtype, text)
             m = _RULE_URL_RE.search(text)
             rule_url = m.group().rstrip(".,;") if m else (week_rule_url if about == "rule" else None)
-            options = [str(o) for o in _as_list(q.get("options"))] if qtype in ("single-select", "multi-select") else []
-            db.execute("INSERT OR REPLACE INTO questions VALUES (?,?,?,?,?,?,?,?,?)", (
-                wid, q["qid"], _qnum_int(q.get("number")), qtype, about, text,
-                q.get("summary") or None, _dumps(options), rule_url))
+            choice = qtype in ("single-select", "multi-select")
+            options = [str(o) for o in _as_list(q.get("options"))] if choice else []
+            na = [o for o in na_by_qid.get(q["qid"], []) if o in options] if choice else []
+            db.execute(
+                "INSERT OR REPLACE INTO questions (week_id, qid, number, type, about, text, summary, options_json,"
+                " rule_url, na_options_json) VALUES (?,?,?,?,?,?,?,?,?,?)", (
+                    wid, q["qid"], _qnum_int(q.get("number")), qtype, about, text,
+                    q.get("summary") or None, _dumps(options), rule_url, _dumps(na)))
             qids.add(q["qid"])
             by_number[str(q.get("number"))] = q["qid"]
 

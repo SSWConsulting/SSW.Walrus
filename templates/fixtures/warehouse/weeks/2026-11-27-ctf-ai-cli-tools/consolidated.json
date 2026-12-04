@@ -121,6 +121,14 @@
     }
   ],
   "standoutResponses": [],
+  "questionBreakdown": [
+    {
+      "id": "q2",
+      "kind": "single-select",
+      "text": "Which AI CLI is your favourite?",
+      "naOptions": []
+    }
+  ],
   "people": {
     "respondents": [
       {

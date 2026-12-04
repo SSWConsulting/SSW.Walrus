@@ -134,6 +134,20 @@
   ],
   "notableQuotes": [],
   "standoutResponses": [],
+  "questionBreakdown": [
+    {
+      "id": "q2",
+      "kind": "single-select",
+      "text": "Which AI CLI do you use most?",
+      "naOptions": []
+    },
+    {
+      "id": "q3",
+      "kind": "multi-select",
+      "text": "Which AI CLIs have you tried?",
+      "naOptions": []
+    }
+  ],
   "people": {
     "respondents": [
       {

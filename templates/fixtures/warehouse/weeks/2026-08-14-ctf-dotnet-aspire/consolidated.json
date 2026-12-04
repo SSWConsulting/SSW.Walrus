@@ -69,7 +69,8 @@
         "options": [
           "Yes, in production",
           "Yes, side project",
-          "No"
+          "No",
+          "Not a dev"
         ],
         "hasOther": false,
         "summary": "Aspire use",
@@ -157,6 +158,16 @@
       "question": "What would make you use Aspire?",
       "qnum": "Q5",
       "reason": ""
+    }
+  ],
+  "questionBreakdown": [
+    {
+      "id": "q2",
+      "kind": "single-select",
+      "text": "Have you used .NET Aspire?",
+      "naOptions": [
+        "Not a dev"
+      ]
     }
   ],
   "people": {
@@ -258,7 +269,7 @@
             "value": null,
             "text": null,
             "options": [
-              "No"
+              "Not a dev"
             ]
           },
           {

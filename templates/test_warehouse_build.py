@@ -278,6 +278,23 @@ def test_build_fills_stats_and_rebuild_keeps_them():
     assert sorted(sqlite3.connect(out).execute("SELECT * FROM stats_twins").fetchall()) == before
 
 
+def test_na_options_carried_from_question_breakdown():
+    db, _ = build(FIXTURE)
+    na = dict(db.execute("SELECT qid, na_options_json FROM questions WHERE week_id='2026-08-14-ctf-dotnet-aspire'"))
+    assert na["q2"] == '["Not a dev"]', na
+    assert na["q1"] == "[]" and na["qt1"] == "[]"
+    # the N. prefix is stripped like options_json, and only a real option of the question is kept
+    root = tempfile.mkdtemp()
+    write_week(root, "2026-01-02-ctf-a", [("q1", "single-select", "Pick", ["A", "N/A"])],
+               [("Bob Lee", key("bob@example.com"), {"q1": ["A"]})])
+    path = Path(root) / "weeks" / "2026-01-02-ctf-a" / "consolidated.json"
+    cons = json.loads(path.read_text())
+    cons["questionBreakdown"] = [{"id": "q1", "naOptions": ["2. N/A", "Ghost"]}]
+    path.write_text(json.dumps(cons))
+    db, _ = build(root)
+    assert db.execute("SELECT na_options_json FROM questions").fetchone() == ('["N/A"]',)
+
+
 def test_cli_builds_db():
     import subprocess
     out = Path(tempfile.mkdtemp()) / "walrus.db"

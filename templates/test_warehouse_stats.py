@@ -22,9 +22,11 @@ def new_db():
     return db
 
 
-def add_q(db, week, qid, qtype, options=()):
-    db.execute("INSERT INTO questions VALUES (?,?,?,?,?,?,?,?,?)",
-               (week, qid, int(qid.strip("qt") or 0), qtype, "topic", qid, None, json.dumps(list(options)), None))
+def add_q(db, week, qid, qtype, options=(), na=()):
+    db.execute("INSERT INTO questions (week_id, qid, number, type, about, text, summary, options_json, rule_url,"
+               " na_options_json) VALUES (?,?,?,?,?,?,?,?,?,?)",
+               (week, qid, int(qid.strip("qt") or 0), qtype, "topic", qid, None, json.dumps(list(options)), None,
+                json.dumps(list(na))))
 
 
 def add_a(db, week, qid, person, value):
@@ -161,6 +163,68 @@ def test_multi_select_agreement_is_jaccard():
     # 10 x |{A}|/|{A,B}| = 0.5, 5 x |{A,B}|/|{A,B,C}| = 2/3  -> (5 + 10/3) / 15
     shared, agreement = twins(db, "p1", "p2")
     assert shared == 15 and agreement == round((5 + 10 / 3) / 15, 4), agreement
+
+
+def test_contrarian_leaves_na_answers_out():
+    # p1 answers 10 questions; on 2 more p1 picked the N/A option ("Not a dev"), which is neither
+    # majority nor minority, so those 2 are not "answered". On q11 five others also picked N/A:
+    # the 3 left are the base, so p2's lone "B" is 1 of 3 (33%), not a minority.
+    db = new_db()
+    seed_contrarian(db, 10, 2)
+    for i in (11, 12):
+        add_q(db, "w1", f"q{i}", "single-select", ["A", "B", "Not a dev"], na=["Not a dev"])
+        add_a(db, "w1", f"q{i}", "p1", "Not a dev")
+    for p in range(3, 8):
+        add_a(db, "w1", "q11", f"p{p}", "Not a dev")
+    add_a(db, "w1", "q11", "p2", "B")
+    add_a(db, "w1", "q11", "p8", "A")
+    add_a(db, "w1", "q11", "p9", "A")
+    stats.compute_all(db, {})
+    answered, minority, score, examples = contrarian(db, "p1")
+    assert (answered, minority, score) == (10, 2, 0.2), (answered, minority, score)
+    assert contrarian(db, "p2")[:2] == (11, 0), contrarian(db, "p2")
+    assert all(e["answer"] != "Not a dev" and e["majority"] != "Not a dev" for e in examples)
+
+
+def test_contrarian_majority_ignores_na():
+    # Most people picked N/A; the majority shown is the top real answer, on the N/A-free base.
+    db = new_db()
+    seed_contrarian(db, 10, 0)
+    add_q(db, "w1", "q20", "single-select", ["A", "B", "N/A"], na=["N/A"])
+    for p in range(2, 8):
+        add_a(db, "w1", "q20", f"p{p}", "N/A")
+    for p in ("p8", "p9", "p10", "p11"):
+        add_a(db, "w1", "q20", p, "A")
+    add_a(db, "w1", "q20", "p1", "B")
+    stats.compute_all(db, {})
+    ex = [e for e in contrarian(db, "p1")[3] if e["qid"] == "q20"]
+    assert ex == [{"weekId": "w1", "qid": "q20", "answer": "B", "majority": "A", "majorityPercent": 80}], ex
+
+
+def test_twins_leave_na_answers_out():
+    # 15 shared real answers, all equal; on 5 more both picked N/A, on 5 more only p2 did.
+    # None of those 10 is shared or counts as agreeing.
+    db = new_db()
+    seed_pair(db, 15, 15)
+    for i in range(16, 26):
+        add_q(db, "w1", f"q{i}", "single-select", ["A", "B", "Not a dev"], na=["Not a dev"])
+        add_a(db, "w1", f"q{i}", "p1", "Not a dev" if i < 21 else "A")
+        add_a(db, "w1", f"q{i}", "p2", "Not a dev")
+    stats.compute_all(db, {})
+    assert twins(db, "p1", "p2") == (15, 1.0)
+
+
+def test_twins_multi_select_drops_na_options():
+    db = new_db()
+    for i in range(15):
+        add_q(db, "w1", f"q{i + 1}", "multi-select", ["A", "B", "None of these"], na=["None of these"])
+        add_a(db, "w1", f"q{i + 1}", "p1", ["A"])
+        add_a(db, "w1", f"q{i + 1}", "p2", ["A", "None of these"])
+    add_q(db, "w1", "q99", "multi-select", ["A", "None of these"], na=["None of these"])
+    add_a(db, "w1", "q99", "p1", ["None of these"])
+    add_a(db, "w1", "q99", "p2", ["None of these"])
+    stats.compute_all(db, {})
+    assert twins(db, "p1", "p2") == (15, 1.0)
 
 
 def seed_tags(db, rows):

@@ -38,6 +38,18 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2',
 };
 
+// Top-level portal routes. A dashboard deployed under one of these would be
+// shadowed by the portal page (or shadow it), so the deploy refuses them.
+const RESERVED_SLUGS = Object.freeze([
+  'people', 'rules', 'compare', 'insights', 'wrapped', 'api', 'auth', 'assets', 'healthz',
+]);
+
+function reservedSlugError(prefix) {
+  return RESERVED_SLUGS.includes(prefix)
+    ? `Survey slug "${prefix}" is reserved for a Walrus portal page (${RESERVED_SLUGS.join(', ')}) — pick another --survey name`
+    : null;
+}
+
 // Defensive: never publish a stray slide deck to the public web.
 const SKIP_EXTENSIONS = new Set(['.pptx']);
 
@@ -68,6 +80,8 @@ async function main() {
   }
 
   const prefix = survey.replace(/[^a-zA-Z0-9-]/g, '-').toLowerCase();
+  const reserved = reservedSlugError(prefix);
+  if (reserved) throw new Error(reserved);
 
   if (process.env.DASHBOARD_STORAGE_ACCOUNT) {
     await deployAzure(prefix, dir);
@@ -189,7 +203,11 @@ function parseArgs(argv) {
   return args;
 }
 
-main().catch((err) => {
-  console.error(`Error: ${err.message}`);
-  process.exit(1);
-});
+module.exports = { RESERVED_SLUGS, reservedSlugError, dashboardTitle, CONTENT_TYPES };
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(`Error: ${err.message}`);
+    process.exit(1);
+  });
+}

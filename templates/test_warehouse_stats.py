@@ -296,6 +296,24 @@ def test_topic_gap_tags_match_case_insensitively():
     assert db.execute("SELECT tag, people, weeks FROM stats_topic_gaps").fetchall() == [("Aspire", 3, 2)]
 
 
+
+def test_topic_gap_needs_two_weeks():
+    """One CTF's own vocabulary is not a gap, however many people use it that week."""
+    db = new_db()
+    seed_tags(db, [("2026-07-23", f"p{k}", "Clap Method", f"clap {k}") for k in range(8)]
+              + [("2026-01-01", "p1", "Figma", "Figma file"), ("2026-02-01", "p2", "Figma", "Figma again")])
+    stats.compute_all(db, {})
+    assert [r[0] for r in db.execute("SELECT tag FROM stats_topic_gaps")] == ["Figma"]
+
+
+def test_topic_gap_excludes_a_tag_inside_a_week_topic():
+    db = new_db()
+    seed_tags(db, [("2026-01-01", "p1", "Private Networking", "a"), ("2026-02-01", "p2", "Private Networking", "b"),
+                   ("2026-01-01", "p3", "Private Endpoint Costs", "c"), ("2026-02-01", "p4", "Private Endpoint Costs", "d")])
+    stats.compute_all(db, {"weekTopics": {"2026-01-01": ["Azure Private Networking"]}})
+    assert [r[0] for r in db.execute("SELECT tag FROM stats_topic_gaps")] == ["Private Endpoint Costs"]
+
+
 def test_recompute_replaces_rows():
     db = new_db()
     seed_contrarian(db, 12, 3)

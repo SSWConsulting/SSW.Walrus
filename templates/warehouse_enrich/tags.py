@@ -23,7 +23,7 @@ This week's topic: {topic}
 For each answer, give 0 to 3 short topic tags naming the specific technologies, tools, practices
 or subjects it talks about (for example "Aspire", "Bicep", "GitHub Copilot", "Code Review").
 Use the common name of the thing, 1 to 4 words, at most 40 characters. No sentiment, no opinions,
-no people's names. An answer that names no subject gets [].{topic_ask}
+no people's names. An answer that names no subject gets [].{vocabulary}{topic_ask}
 
 Reply with ONLY a JSON array, nothing else:
 [{{"id": "<id exactly as given>", "tags": ["...", "..."]}}]
@@ -97,9 +97,24 @@ def week_topics(consolidated):
 _TOPIC_ASK = '\nAlso give up to 3 tags naming this week\'s topic itself, as the item with id "topic".'
 
 
-def tag_prompt(topics, items, ask_topic=True):
+_VOCABULARY = ("\nTags already used in earlier weeks (reuse one of these exact spellings when it names the same "
+               "thing, so the same subject gets the same tag across weeks): {tags}")
+VOCABULARY_MAX = 150
+
+
+def known_tags(doc, limit=VOCABULARY_MAX):
+    """The most-used tags so far, most used first, so new weeks reuse the same spelling."""
+    counts = {}
+    for tags in (doc.get("answers") or {}).values():
+        for t in tags if isinstance(tags, list) else []:
+            counts[t] = counts.get(t, 0) + 1
+    return [t for t, _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]]
+
+
+def tag_prompt(topics, items, ask_topic=True, vocabulary=()):
     topic = " / ".join(topics) or "(not given)"
-    return TAG_PROMPT.format(topic=topic, topic_ask=_TOPIC_ASK if ask_topic else "",
+    vocab = _VOCABULARY.format(tags=json.dumps(list(vocabulary), ensure_ascii=False)) if vocabulary else ""
+    return TAG_PROMPT.format(topic=topic, topic_ask=_TOPIC_ASK if ask_topic else "", vocabulary=vocab,
                              items=json.dumps(items, ensure_ascii=False, indent=0))
 
 
@@ -133,7 +148,7 @@ def tag_week(week_id, consolidated, doc, ai, on_call=None):
         chunk = pending[start:start + CHUNK]
         ids = {f"a{i + 1}": (key, text) for i, (key, text) in enumerate(chunk)}
         items = [{"id": i, "text": text[:_PROMPT_TEXT_MAX]} for i, (_, text) in ids.items()]
-        reply = ai.ask(tag_prompt(topics, items, ask_topic=start == 0))
+        reply = ai.ask(tag_prompt(topics, items, ask_topic=start == 0, vocabulary=known_tags(doc)))
         called = True
         for item in reply if isinstance(reply, list) else []:
             if not isinstance(item, dict) or not isinstance(item.get("tags"), list):

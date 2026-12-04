@@ -596,6 +596,16 @@ def test_ai_prompt_carries_week_context():
     assert "Which terminal AI tools" in prompt
 
 
+
+def test_tag_prompt_offers_known_tags_most_used_first():
+    doc = {"answers": {"w/qt1/a": ["Aspire", "Bicep"], "w/qt1/b": ["Aspire"], "w/qt2/c": ["Figma"]}}
+    known = tags.known_tags(doc)
+    assert known == ["Aspire", "Bicep", "Figma"], known
+    prompt = tags.tag_prompt(["AI CLI tools"], [{"id": "a1", "text": "x"}], vocabulary=known)
+    assert '["Aspire", "Bicep", "Figma"]' in prompt and "reuse one of these exact spellings" in prompt
+    assert "earlier weeks" not in tags.tag_prompt(["AI CLI tools"], [{"id": "a1", "text": "x"}])
+
+
 def test_task_and_video_choice_questions_are_never_candidates():
     qs = [ctxq("q1", "single-select", "Did you do this week's task?", ["Yes", "No", "Partly"]),
           ctxq("q2", "single-select", "Did you watch the whole video?", ["Yes", "No"])]

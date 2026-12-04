@@ -25,6 +25,9 @@ MINORITY_SHARE = 0.25
 MIN_ANSWERED = 10
 MIN_SHARED = 15
 MIN_GAP_PEOPLE = 2
+# A gap is something that *keeps* coming up: mentioned in at least this many different weeks.
+# One CTF's own vocabulary ("Clap Method", "Clap Cue" in the video week) is not a gap.
+MIN_GAP_WEEKS = 2
 MAX_EXAMPLES = 5
 
 
@@ -138,6 +141,13 @@ def compute_topic_gaps(db, tags_doc):
     for topic, rule_title in db.execute("SELECT topic, rule_title FROM weeks"):
         excluded.update(_norm(x) for x in (topic, rule_title) if x)
     excluded.discard("")
+    # A tag whose words all sit inside one week's topic phrase is that topic ("Private Networking"
+    # inside "Azure Private Networking"), not a gap.
+    excluded_words = [set(x.split()) for x in excluded]
+
+    def is_week_topic(key):
+        words = set(key.split())
+        return key in excluded or any(words <= w for w in excluded_words)
 
     mentions = defaultdict(list)  # normalised tag -> [(week, qid, person, text)]
     spellings = defaultdict(Counter)
@@ -146,7 +156,7 @@ def compute_topic_gaps(db, tags_doc):
         "JOIN answers a ON a.week_id = t.week_id AND a.qid = t.qid AND a.person_key = t.person_key")
     for tag, week, qid, person, text in rows:
         key = _norm(tag)
-        if key and key not in excluded and text:
+        if key and not is_week_topic(key) and text:
             mentions[key].append((week, qid, person, text))
             spellings[key][tag] += 1
 
@@ -155,7 +165,7 @@ def compute_topic_gaps(db, tags_doc):
         ms = sorted(set(mentions[key]))
         tag = sorted(spellings[key].items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
         people = {m[2] for m in ms}
-        if len(people) < MIN_GAP_PEOPLE:
+        if len(people) < MIN_GAP_PEOPLE or len({m[0] for m in ms}) < MIN_GAP_WEEKS:
             continue
         # newest first, one example per person before anyone gets a second
         ordered = sorted(ms, key=lambda m: (_neg(m[0]), m[1], m[2]))

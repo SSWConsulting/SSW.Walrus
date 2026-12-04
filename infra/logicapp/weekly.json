@@ -1,11 +1,7 @@
 {
   "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
   "contentVersion": "1.0.0.0",
-  "parameters": {
-    "runWorkflowId": {
-      "type": "String"
-    }
-  },
+  "parameters": {},
   "triggers": {
     "Weekly": {
       "type": "Recurrence",
@@ -44,7 +40,7 @@
         "host": {
           "triggerName": "manual",
           "workflow": {
-            "id": "@parameters('runWorkflowId')"
+            "id": "__RUN_WORKFLOW_ID__"
           }
         },
         "body": {

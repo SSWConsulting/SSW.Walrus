@@ -67,7 +67,8 @@ test('test_monday_schedule_calls_the_week_run_with_email', () => {
   const call = weekly.actions.Run_week;
   assert.equal(call.type, 'Workflow');
   assert.equal(call.inputs.host.triggerName, 'manual');
-  assert.equal(call.inputs.host.workflow.id, "@parameters('runWorkflowId')");
+  // logicApp.bicep replaces the placeholder with the week run's resource ID.
+  assert.equal(call.inputs.host.workflow.id, '__RUN_WORKFLOW_ID__');
   assert.deepEqual(call.inputs.body, { date: "@outputs('Survey_date')", email: true });
   assert.deepEqual(call.runAfter, { Survey_date: ['Succeeded'] });
 });

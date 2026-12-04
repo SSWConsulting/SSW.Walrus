@@ -189,6 +189,20 @@ const CONTENT_TYPES = {
 
 const ISO_DATE = /\d{4}-\d{2}-\d{2}/;
 
+// Only these agent outputs are kept. Anything else Claude leaves in analysis/
+// (scratch dumps of raw rows, say) could carry emails, so it is never stored.
+const ANALYSIS_FILES = ['context.json', 'quantitative.json', 'qualitative.json', 'red-flags.json', 'sentiment.json'];
+
+// Emails are never stored in data/ (only the sha256 personKey). The agents read
+// the raw file, so their JSON — and any address a respondent typed into an
+// answer — is scrubbed before upload.
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+function redactEmails(text) {
+  let count = 0;
+  const out = text.replace(EMAIL_RE, () => { count += 1; return '[email removed]'; });
+  return { text: out, count };
+}
+
 function weekManifest({ weekId, dashboardSlug, dashboardUrl, fileName, analysisDateDir, now = new Date() }) {
   const fromId = String(weekId).match(ISO_DATE);
   const fromDir = path.basename(String(analysisDateDir || '')).match(ISO_DATE);
@@ -205,10 +219,11 @@ function weekManifest({ weekId, dashboardSlug, dashboardUrl, fileName, analysisD
 }
 
 // Which local file goes to which blob. consolidated.json sits at the week root;
-// every other *.json in the analysis dir goes under analysis/.
+// the allow-listed agent outputs go under analysis/.
 function weekBlobNames(weekId, rawPath, analysisDir) {
   const root = `weeks/${weekId}`;
-  const jsons = fs.readdirSync(analysisDir).filter((f) => f.endsWith('.json')).sort();
+  const jsons = fs.readdirSync(analysisDir)
+    .filter((f) => f === 'consolidated.json' || ANALYSIS_FILES.includes(f)).sort();
   const data = [];
   if (jsons.includes('consolidated.json')) {
     data.push({ name: `${root}/consolidated.json`, file: path.join(analysisDir, 'consolidated.json') });
@@ -228,15 +243,25 @@ function contentType(file) {
 
 // Upload the week. week.json goes last: a week is only "stored" (and picked up
 // by the warehouse rebuild) once everything it points at is in place.
-async function persistWeek({ dataContainer, rawContainer, weekId, rawPath, analysisDir, manifest }) {
+async function persistWeek({ dataContainer, rawContainer, weekId, rawPath, analysisDir, manifest, logger = console }) {
   const names = weekBlobNames(weekId, rawPath, analysisDir);
   if (!names.data.some((d) => d.name.endsWith('/consolidated.json'))) {
     throw new Error(`no consolidated.json in ${analysisDir}`);
   }
-  const put = (container, name, file) => container.getBlockBlobClient(name)
-    .uploadFile(file, { blobHTTPHeaders: { blobContentType: contentType(file) } });
-  if (names.raw) await put(rawContainer, names.raw.name, names.raw.file);
-  for (const d of names.data) await put(dataContainer, d.name, d.file);
+  if (names.raw) {
+    await rawContainer.getBlockBlobClient(names.raw.name).uploadFile(names.raw.file, {
+      blobHTTPHeaders: { blobContentType: contentType(names.raw.file) },
+    });
+  }
+  let removed = 0;
+  for (const d of names.data) {
+    const { text, count } = redactEmails(fs.readFileSync(d.file, 'utf8'));
+    removed += count;
+    await dataContainer.getBlockBlobClient(d.name).upload(text, Buffer.byteLength(text), {
+      blobHTTPHeaders: { blobContentType: 'application/json' },
+    });
+  }
+  if (removed) logger.warn(`[history] removed ${removed} email address(es) from week ${weekId} before storing it`);
   const body = JSON.stringify(manifest, null, 2);
   await dataContainer.getBlockBlobClient(names.manifest).upload(body, Buffer.byteLength(body), {
     blobHTTPHeaders: { blobContentType: 'application/json' },
@@ -255,6 +280,25 @@ function findAnalysisDir(slug, root = process.cwd()) {
     if (fs.existsSync(path.join(dir, 'consolidated.json'))) return dir;
   }
   return null;
+}
+
+// Fallback when the folder isn't named after the slug: the job's container is
+// fresh each run, so the most recently written consolidated.json is this run's.
+function newestAnalysisDir(root = process.cwd()) {
+  const base = path.join(root, 'surveys');
+  if (!fs.existsSync(base)) return null;
+  let best = null;
+  for (const slug of fs.readdirSync(base)) {
+    const slugDir = path.join(base, slug);
+    if (!fs.statSync(slugDir).isDirectory()) continue;
+    for (const d of fs.readdirSync(slugDir)) {
+      const f = path.join(slugDir, d, 'analysis', 'consolidated.json');
+      if (!fs.existsSync(f)) continue;
+      const mtime = fs.statSync(f).mtimeMs;
+      if (!best || mtime > best.mtime) best = { dir: path.dirname(f), mtime };
+    }
+  }
+  return best && best.dir;
 }
 
 function withTimeout(promise, ms, what) {
@@ -317,6 +361,9 @@ module.exports = {
   weekBlobNames,
   persistWeek,
   findAnalysisDir,
+  newestAnalysisDir,
+  redactEmails,
+  ANALYSIS_FILES,
   withTimeout,
   recordHistory,
 };

@@ -180,6 +180,8 @@ function fakeWeek(root, slug = 'ai-cli-tools', date = '2026-11-27') {
     fs.writeFileSync(path.join(analysis, f), JSON.stringify({ f }));
   }
   fs.writeFileSync(path.join(analysis, 'notes.txt'), 'not json');
+  // scratch JSON an agent or Claude left behind: never stored
+  fs.writeFileSync(path.join(analysis, 'scratch-raw-rows.json'), JSON.stringify({ email: 'x@example.com' }));
   const raw = path.join(root, 'downloads', '2026-11-27-ctf-ai-cli-tools.xlsx');
   fs.mkdirSync(path.dirname(raw), { recursive: true });
   fs.writeFileSync(raw, 'raw-bytes');
@@ -273,6 +275,46 @@ test('persistWeek writes week.json last', async () => {
       analysisDir: analysis, manifest: { version: 1, weekId: 'w' } });
     const order = [...dataContainer.blobs.keys()];
     assert.equal(order[order.length - 1], 'weeks/w/week.json');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('persistWeek stores no email address in data/', async () => {
+  const { persistWeek } = require('../processor-lib');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-'));
+  try {
+    const { analysis, raw } = fakeWeek(root);
+    fs.writeFileSync(path.join(analysis, 'qualitative.json'),
+      JSON.stringify({ quote: 'ask Jane.Citizen@Example.com.au or bob@ssw.com.au', name: 'Jane' }));
+    fs.writeFileSync(path.join(analysis, 'consolidated.json'), JSON.stringify({ detail: 'mail eve@example.com' }));
+    const dataContainer = fakeContainer();
+    const logs = [];
+    await persistWeek({ dataContainer, rawContainer: fakeContainer(), weekId: 'w', rawPath: raw,
+      analysisDir: analysis, manifest: { version: 1 }, logger: { log: (m) => logs.push(m), warn: (m) => logs.push(m) } });
+    for (const [name, blob] of dataContainer.blobs) {
+      assert.doesNotMatch(blob.body, /[\w.+-]+@[\w-]+\.[\w.-]+/, `${name} holds an address`);
+      JSON.parse(blob.body); // still valid JSON
+    }
+    assert.match(dataContainer.blobs.get('weeks/w/analysis/qualitative.json').body, /ask \[email removed\] or \[email removed\]/);
+    assert.ok(!dataContainer.blobs.has('weeks/w/analysis/scratch-raw-rows.json'));
+    assert.ok(logs.some((l) => /removed 3 email address/.test(l)), logs.join('|'));
+    assert.ok(!logs.join(' ').includes('@'), 'the log never carries the address');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('newestAnalysisDir finds the run\'s analysis whatever the folder is called', () => {
+  const { newestAnalysisDir } = require('../processor-lib');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-'));
+  try {
+    const a = fakeWeek(root, 'Odd_Folder', '2026-11-27').analysis;
+    const b = fakeWeek(root, 'other', '2026-11-20').analysis;
+    const old = new Date('2026-01-01');
+    fs.utimesSync(path.join(b, 'consolidated.json'), old, old);
+    assert.equal(newestAnalysisDir(root), a);
+    assert.equal(newestAnalysisDir(path.join(root, 'nothing-here')), null);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

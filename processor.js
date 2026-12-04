@@ -31,6 +31,7 @@ const {
   weekManifest,
   persistWeek,
   findAnalysisDir,
+  newestAnalysisDir,
   recordHistory,
   RESULTS_CONTAINER,
   DATA_CONTAINER,
@@ -229,9 +230,10 @@ async function saveHistory({ credential, weekId, deployedSlug, dashboardUrl, fil
       : null;
     warning = await recordHistory({
       persist: async () => {
-        // phase 2 renders under the blob name, so fall back to it
-        const analysisDir = findAnalysisDir(deployedSlug) || findAnalysisDir(weekId);
-        if (!analysisDir) throw new Error(`no surveys/${deployedSlug}/*/analysis/consolidated.json`);
+        // phase 2 renders under the blob name; failing both, the newest analysis
+        // on disk is this run's (the job's container is fresh every run)
+        const analysisDir = findAnalysisDir(deployedSlug) || findAnalysisDir(weekId) || newestAnalysisDir();
+        if (!analysisDir) throw new Error('no surveys/*/*/analysis/consolidated.json');
         const manifest = weekManifest({
           weekId, dashboardSlug: deployedSlug, dashboardUrl, fileName,
           analysisDateDir: path.dirname(analysisDir),

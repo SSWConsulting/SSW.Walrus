@@ -1,0 +1,138 @@
+{
+  "metadata": {
+    "surveyName": "AI CLI tools revisited",
+    "topic": "AI CLI tools revisited"
+  },
+  "context": {
+    "idea": "Made-up fixture week.",
+    "rule": {
+      "title": "Do you use AI CLI tools?",
+      "url": "https://www.ssw.com.au/rules/ai-cli-tools",
+      "summary": null
+    },
+    "questions": [
+      {
+        "qid": "q1",
+        "number": 1,
+        "type": "rating",
+        "text": "(Optional) Read the rule https://www.ssw.com.au/rules/ai-cli-tools - how useful was it?",
+        "options": []
+      },
+      {
+        "qid": "q2",
+        "number": 2,
+        "type": "single-select",
+        "text": "Which AI CLI tool do you use the most often?",
+        "options": [
+          "Claude Code",
+          "Copilot CLI",
+          "Gemini CLI",
+          "Aider"
+        ]
+      },
+      {
+        "qid": "q3",
+        "number": 3,
+        "type": "rating",
+        "text": "Watch this video and rate it",
+        "options": []
+      },
+      {
+        "qid": "qt1",
+        "number": 4,
+        "type": "free-text",
+        "text": "Anything else to add?",
+        "options": []
+      }
+    ],
+    "excluded": []
+  },
+  "people": {
+    "respondents": [
+      {
+        "name": "Alex Example",
+        "personKey": "6db61e6dcbcf2390e4a46af426f26a133a3bee45021422fc7ae86e9136f14110",
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 5,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Claude Code"
+            ]
+          },
+          {
+            "qid": "qt1",
+            "value": null,
+            "text": "Bicep what-if from the CLI saved me a deploy.",
+            "options": null
+          }
+        ]
+      },
+      {
+        "name": "Blair Sample",
+        "personKey": "bf7ebd7dda1313bf6223fcc5cde2714a290affbad62919951f569c72455ce67f",
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Gemini CLI"
+            ]
+          },
+          {
+            "qid": "qt1",
+            "value": null,
+            "text": "none",
+            "options": null
+          }
+        ]
+      },
+      {
+        "name": "Casey Placeholder",
+        "personKey": "name:casey placeholder",
+        "answers": [
+          {
+            "qid": "q1",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "q2",
+            "value": null,
+            "text": null,
+            "options": [
+              "Claude Code"
+            ]
+          },
+          {
+            "qid": "q3",
+            "value": 4,
+            "text": null,
+            "options": null
+          },
+          {
+            "qid": "qt1",
+            "value": null,
+            "text": "Would love a session on MCP servers.",
+            "options": null
+          }
+        ]
+      }
+    ]
+  }
+}

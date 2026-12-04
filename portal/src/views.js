@@ -21,12 +21,12 @@ function shell(title, body, user) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} · SSW Walrus</title>
+<title>${escapeHtml(title)} · SSW.Walrus</title>
 <link rel="icon" type="image/svg+xml" href="/walrus-logo.svg">
 <link rel="stylesheet" href="/portal.css">
 </head>
 <body>
-<header class="topbar"><a href="/" class="brand"><img class="brand-ssw" src="/ssw-logo.png" alt="SSW"><span class="brand-divider" aria-hidden="true"></span><span class="walrus-mark" aria-hidden="true">${WALRUS_SVG}</span><span class="brand-text"><span class="brand-name">Walrus</span><span class="brand-sub">Survey Intelligence</span></span></a>${account}</header>
+<header class="topbar"><a href="/" class="brand"><img class="brand-ssw" src="/ssw-logo.png" alt="SSW"><span class="brand-divider" aria-hidden="true"></span><span class="walrus-mark" aria-hidden="true">${WALRUS_SVG}</span><span class="brand-text"><span class="brand-name">SSW.Walrus</span><span class="brand-sub">Survey Intelligence</span></span></a>${account}</header>
 <main>${body}</main>
 <script src="/walrus.js" defer></script>
 </body>

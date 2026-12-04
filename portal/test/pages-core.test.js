@@ -2,7 +2,12 @@
 // Pages are called straight through their route objects with the fixture walrus.db.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer, request } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { fixtureDb } from './helpers.js';
+import { createHandler } from '../src/app.js';
+import { seal } from '../src/session.js';
+import { routes as historyRoutes } from '../src/pages/history-api.js';
 import { routes as surveyRoutes } from '../src/pages/surveys.js';
 import { listSurveys } from '../src/storage.js';
 import { routes as peopleRoutes } from '../src/pages/people.js';
@@ -206,5 +211,132 @@ test('db null shows noHistoryPage', async () => {
     const res = await get(peopleRoutes, path, { db: null });
     assert.equal(res.status, 200, path);
     assert.equal(res.html, noHistoryPage(user), path);
+  }
+});
+
+// ---- Task 4.3: History API ----
+
+test('history returns other weeks in the same group with before/after', async () => {
+  const { status, json } = await get(historyRoutes, '/api/history/ai-cli-tools');
+  assert.equal(status, 200);
+  assert.equal(json.weekId, '2026-11-27-ctf-ai-cli-tools');
+  assert.equal(json.surveyDate, '2026-11-27');
+  assert.deepEqual(Object.keys(json.questions).sort(), ['q1', 'q2'], 'only grouped questions with another week');
+  const [may] = json.questions.q2;
+  assert.equal(json.questions.q2.length, 1);
+  assert.deepEqual({ ...may, summary: undefined }, {
+    weekId: '2026-05-02-ctf-ai-cli-tools', dashboardSlug: 'ai-cli-tools-may', surveyDate: '2026-05-02',
+    topic: 'AI CLI tools', qid: 'q2', number: 2, when: 'before', summary: undefined,
+  });
+
+  const back = await get(historyRoutes, '/api/history/ai-cli-tools-may');
+  assert.equal(back.json.questions.q2[0].when, 'after');
+  assert.equal(back.json.questions.q2[0].weekId, '2026-11-27-ctf-ai-cli-tools');
+
+  const aspire = await get(historyRoutes, '/api/history/dotnet-aspire');
+  assert.deepEqual(aspire.json.questions, {});
+});
+
+test('history lists several earlier weeks newest first', async () => {
+  const db = fixtureDb();
+  db.exec(`INSERT INTO weeks VALUES ('2026-02-01-ctf-ai', '2026-02-01', 'ai-feb', 'AI in February', NULL, NULL, NULL, 2, NULL, NULL, NULL);
+    INSERT INTO questions VALUES ('2026-02-01-ctf-ai', 'q5', 5, 'single-select', 'topic', 'Favourite AI CLI?', NULL, '["Claude Code","Copilot CLI"]', NULL);
+    INSERT INTO answers VALUES ('2026-02-01-ctf-ai', 'q5', 'pk_ava', NULL, NULL, '["Copilot CLI"]'), ('2026-02-01-ctf-ai', 'q5', 'pk_ben', NULL, NULL, '["Copilot CLI"]');
+    INSERT INTO question_groups VALUES ('g-aaaaaaaaaaaa', '2026-02-01-ctf-ai', 'q5', 'ai+options');`);
+  const { json } = await get(historyRoutes, '/api/history/ai-cli-tools', { db });
+  assert.deepEqual(json.questions.q2.map((h) => h.weekId), ['2026-05-02-ctf-ai-cli-tools', '2026-02-01-ctf-ai']);
+  assert.equal(json.questions.q2[1].qid, 'q5');
+  assert.equal(json.questions.q2[1].number, 5);
+  assert.deepEqual(json.questions.q2[1].summary, { type: 'choice', base: 2, top: [{ option: 'Copilot CLI', percent: 100 }] });
+});
+
+test('choice summary is top 3 options with whole percentages on base', async () => {
+  const { json } = await get(historyRoutes, '/api/history/ai-cli-tools');
+  // May: Claude Code 3 of 5, Copilot CLI 1, None 1 (ties keep the form's option order).
+  assert.deepEqual(json.questions.q2[0].summary, {
+    type: 'choice', base: 5, top: [{ option: 'Claude Code', percent: 60 }, { option: 'Copilot CLI', percent: 20 }, { option: 'None', percent: 20 }],
+  });
+  // November: 5 of 6 = 83%, 1 of 6 = 17%; options nobody picked are left out.
+  const back = await get(historyRoutes, '/api/history/ai-cli-tools-may');
+  assert.deepEqual(back.json.questions.q2[0].summary, {
+    type: 'choice', base: 6, top: [{ option: 'Claude Code', percent: 83 }, { option: 'Gemini CLI', percent: 17 }],
+  });
+});
+
+test('multi-select percentages are per person on the base', async () => {
+  const db = fixtureDb();
+  db.exec(`UPDATE questions SET type = 'multi-select' WHERE qid = 'q2';
+    UPDATE answers SET options_json = '["Claude Code","Copilot CLI"]' WHERE week_id = '2026-05-02-ctf-ai-cli-tools' AND qid = 'q2' AND person_key = 'pk_ava';`);
+  const { json } = await get(historyRoutes, '/api/history/ai-cli-tools', { db });
+  assert.deepEqual(json.questions.q2[0].summary.top.slice(0, 2), [{ option: 'Claude Code', percent: 60 }, { option: 'Copilot CLI', percent: 40 }]);
+  assert.equal(json.questions.q2[0].summary.base, 5);
+});
+
+test('rating summary has mean and responseCount', async () => {
+  const { json } = await get(historyRoutes, '/api/history/ai-cli-tools');
+  // May rule ratings: 5, 4, 4, 3, 2.
+  assert.deepEqual(json.questions.q1[0].summary, { type: 'rating', mean: 3.6, responseCount: 5 });
+});
+
+test('people map links every respondent of that week', async () => {
+  const { json } = await get(historyRoutes, '/api/history/ai-cli-tools');
+  assert.deepEqual(json.people, {
+    'Ava Nguyen': '/people/ava-nguyen', 'Ben Carter': '/people/ben-carter', 'Chloe Patel': '/people/chloe-patel',
+    'Dan Wright': '/people/dan-wright', 'Eve Moreau': '/people/eve-moreau', "Finn O'Brien": '/people/finn-obrien',
+  });
+  const may = await get(historyRoutes, '/api/history/ai-cli-tools-may');
+  assert.equal(may.json.people["Finn O'Brien"], undefined, 'Finn did not answer in May');
+  assert.doesNotMatch(JSON.stringify(may.json), /@|pk_/, 'no emails or person keys');
+});
+
+test('two people with the same name in a week are left unlinked', async () => {
+  const db = fixtureDb();
+  db.exec(`INSERT INTO people VALUES ('pk_ava2', 'Ava Nguyen', 'ava-nguyen-2', NULL, NULL, NULL, NULL, NULL, 1);
+    INSERT INTO answers VALUES ('2026-11-27-ctf-ai-cli-tools', 'q1', 'pk_ava2', 4, NULL, NULL);`);
+  const { json } = await get(historyRoutes, '/api/history/ai-cli-tools', { db });
+  assert.equal(json.people['Ava Nguyen'], undefined);
+  assert.equal(json.people['Ben Carter'], '/people/ben-carter');
+});
+
+test('unknown slug 404', async () => {
+  const res = await get(historyRoutes, '/api/history/no-such-dashboard');
+  assert.equal(res.status, 404);
+  assert.deepEqual(res.json, { error: 'unknown' });
+});
+
+test('db null 503', async () => {
+  const res = await get(historyRoutes, '/api/history/ai-cli-tools', { db: null });
+  assert.equal(res.status, 503);
+  assert.deepEqual(res.json, { error: 'no-history' });
+});
+
+test('JSON content type and no-store cache', async () => {
+  const key = randomBytes(32);
+  const config = {
+    origin: 'https://walrus.example.com', host: 'walrus.example.com', aliasHosts: new Set(),
+    issuer: 'https://identity.example.com', clientId: 'ssw-walrus-portal', redirectUri: 'https://walrus.example.com/auth/callback',
+    account: 'sawalrustestweb', container: 'reports', sessionKey: key, port: 0,
+  };
+  const db = fixtureDb();
+  const logger = { error() {}, warn() {}, info() {} };
+  const server = createServer(createHandler({ config, auth: {}, reports: fakeReports(REPORTS), warehouse: { get: async () => db }, logger }));
+  await new Promise((r) => server.listen(0, r));
+  try {
+    const cookie = `__Host-walrus_session=${seal(key, 'session', { sub: 'u1', email: 'jane@ssw.com.au', name: 'Jane', iss: config.issuer }, 3600)}`;
+    const res = await new Promise((resolve, reject) => {
+      const req = request({ port: server.address().port, path: '/api/history/ai-cli-tools', headers: { host: config.host, cookie } }, (r) => {
+        const chunks = [];
+        r.on('data', (c) => chunks.push(c));
+        r.on('end', () => resolve({ status: r.statusCode, headers: r.headers, body: Buffer.concat(chunks).toString() }));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['content-type'], 'application/json; charset=utf-8');
+    assert.match(res.headers['cache-control'], /no-store/);
+    assert.equal(JSON.parse(res.body).weekId, '2026-11-27-ctf-ai-cli-tools');
+  } finally {
+    server.close();
   }
 });

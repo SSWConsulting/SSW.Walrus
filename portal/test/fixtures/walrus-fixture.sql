@@ -13,15 +13,15 @@ INSERT INTO weeks VALUES
   'https://www.ssw.com.au/rules/ai-cli-tools', 'Do you use AI CLI tools?', 6, 'A', 'Claude Code is now near-universal.', '5 of 6 now pick Claude Code');
 
 INSERT INTO questions VALUES
- ('2026-05-02-ctf-ai-cli-tools', 'q1', 1, 'rating', 'rule', 'Rate the rule https://www.ssw.com.au/rules/ai-cli-tools', 'How useful was the rule?', '[]', 'https://www.ssw.com.au/rules/ai-cli-tools'),
- ('2026-05-02-ctf-ai-cli-tools', 'q2', 2, 'single-select', 'topic', 'Which AI CLI do you use most?', 'Favourite AI CLI', '["Claude Code","Copilot CLI","Gemini CLI","None"]', NULL),
- ('2026-05-02-ctf-ai-cli-tools', 'qt1', 3, 'free-text', 'topic', 'Tell us about your experience with AI CLIs', 'Your experience', '[]', NULL),
- ('2026-08-14-ctf-dotnet-aspire', 'q1', 1, 'rating', 'rule', 'Rate the rule https://www.ssw.com.au/rules/dotnet-aspire', 'How useful was the rule?', '[]', 'https://www.ssw.com.au/rules/dotnet-aspire'),
- ('2026-08-14-ctf-dotnet-aspire', 'q2', 2, 'single-select', 'topic', 'Have you used .NET Aspire?', 'Aspire use', '["Yes, in production","Yes, side project","No"]', NULL),
- ('2026-08-14-ctf-dotnet-aspire', 'qt1', 3, 'free-text', 'topic', 'What would make you use Aspire?', 'What would help', '[]', NULL),
- ('2026-11-27-ctf-ai-cli-tools', 'q1', 1, 'rating', 'rule', 'Rate the rule https://www.ssw.com.au/rules/ai-cli-tools', 'How useful was the rule?', '[]', 'https://www.ssw.com.au/rules/ai-cli-tools'),
- ('2026-11-27-ctf-ai-cli-tools', 'q2', 2, 'single-select', 'topic', 'Which AI CLI is your favourite?', 'Favourite AI CLI', '["Claude Code","Copilot CLI","Gemini CLI","None"]', NULL),
- ('2026-11-27-ctf-ai-cli-tools', 'qt1', 3, 'free-text', 'topic', 'Any comments on AI CLIs?', 'Comments', '[]', NULL);
+ ('2026-05-02-ctf-ai-cli-tools', 'q1', 1, 'rating', 'rule', 'Rate the rule https://www.ssw.com.au/rules/ai-cli-tools', 'How useful was the rule?', '[]', 'https://www.ssw.com.au/rules/ai-cli-tools', '[]'),
+ ('2026-05-02-ctf-ai-cli-tools', 'q2', 2, 'single-select', 'topic', 'Which AI CLI do you use most?', 'Favourite AI CLI', '["Claude Code","Copilot CLI","Gemini CLI","None"]', NULL, '[]'),
+ ('2026-05-02-ctf-ai-cli-tools', 'qt1', 3, 'free-text', 'topic', 'Tell us about your experience with AI CLIs', 'Your experience', '[]', NULL, '[]'),
+ ('2026-08-14-ctf-dotnet-aspire', 'q1', 1, 'rating', 'rule', 'Rate the rule https://www.ssw.com.au/rules/dotnet-aspire', 'How useful was the rule?', '[]', 'https://www.ssw.com.au/rules/dotnet-aspire', '[]'),
+ ('2026-08-14-ctf-dotnet-aspire', 'q2', 2, 'single-select', 'topic', 'Have you used .NET Aspire?', 'Aspire use', '["Yes, in production","Yes, side project","No","Not a dev"]', NULL, '["Not a dev"]'),
+ ('2026-08-14-ctf-dotnet-aspire', 'qt1', 3, 'free-text', 'topic', 'What would make you use Aspire?', 'What would help', '[]', NULL, '[]'),
+ ('2026-11-27-ctf-ai-cli-tools', 'q1', 1, 'rating', 'rule', 'Rate the rule https://www.ssw.com.au/rules/ai-cli-tools', 'How useful was the rule?', '[]', 'https://www.ssw.com.au/rules/ai-cli-tools', '[]'),
+ ('2026-11-27-ctf-ai-cli-tools', 'q2', 2, 'single-select', 'topic', 'Which AI CLI is your favourite?', 'Favourite AI CLI', '["Claude Code","Copilot CLI","Gemini CLI","None"]', NULL, '[]'),
+ ('2026-11-27-ctf-ai-cli-tools', 'qt1', 3, 'free-text', 'topic', 'Any comments on AI CLIs?', 'Comments', '[]', NULL, '[]');
 
 INSERT INTO people VALUES
  ('pk_ava',  'Ava Nguyen',   'ava-nguyen',   'https://raw.githubusercontent.com/SSWConsulting/SSW.People.Profiles/main/Ava-Nguyen/Images/Ava-Nguyen-Profile.jpg', 'Sydney', 'Developers', 'Senior Software Engineer', 'ava-nguyen', 3),
@@ -52,7 +52,7 @@ INSERT INTO answers VALUES
  ('2026-08-14-ctf-dotnet-aspire', 'q1', 'pk_finn', 4, NULL, NULL),
  ('2026-08-14-ctf-dotnet-aspire', 'q2', 'pk_ava', NULL, NULL, '["Yes, side project"]'),
  ('2026-08-14-ctf-dotnet-aspire', 'q2', 'pk_ben', NULL, NULL, '["No"]'),
- ('2026-08-14-ctf-dotnet-aspire', 'q2', 'pk_chloe', NULL, NULL, '["No"]'),
+ ('2026-08-14-ctf-dotnet-aspire', 'q2', 'pk_chloe', NULL, NULL, '["Not a dev"]'),
  ('2026-08-14-ctf-dotnet-aspire', 'q2', 'pk_dan', NULL, NULL, '["Yes, in production"]'),
  ('2026-08-14-ctf-dotnet-aspire', 'q2', 'pk_eve', NULL, NULL, '["No"]'),
  ('2026-08-14-ctf-dotnet-aspire', 'q2', 'pk_finn', NULL, NULL, '["Yes, side project"]'),

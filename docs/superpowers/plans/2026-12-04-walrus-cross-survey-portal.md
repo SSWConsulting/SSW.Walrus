@@ -147,6 +147,7 @@ CREATE TABLE questions (week_id TEXT NOT NULL, qid TEXT NOT NULL, number INTEGER
   type TEXT NOT NULL CHECK (type IN ('rating','single-select','multi-select','free-text')),
   about TEXT NOT NULL CHECK (about IN ('topic','rule','video','task')),
   text TEXT NOT NULL, summary TEXT, options_json TEXT NOT NULL DEFAULT '[]', rule_url TEXT,
+  na_options_json TEXT NOT NULL DEFAULT '[]',   -- from questionBreakdown[].naOptions; left out of every base
   PRIMARY KEY (week_id, qid));
 CREATE TABLE people (person_key TEXT PRIMARY KEY, display_name TEXT NOT NULL,
   name_slug TEXT NOT NULL UNIQUE, photo_url TEXT, office TEXT, role TEXT, job_title TEXT,

@@ -29,6 +29,7 @@ Writes <analysis-dir>/consolidated.json (or --out).
 
 import argparse
 import csv
+import datetime
 import difflib
 import glob
 import hashlib
@@ -167,6 +168,60 @@ def load_rows(path):
                 for row in csv.DictReader(f)
             ]
     return [r for r in rows if not _is_test_row(r)]
+
+
+_EXCEL_EPOCH = datetime.datetime(1899, 12, 30)
+
+
+def _submitted_at(value):
+    """A Completion time as a comparable number (Excel serial days), or None.
+    XLSX cells arrive as "2026-06-12 10:41:00"; a raw serial ("45821.5") also works."""
+    v = str(value or "").strip()
+    if not v:
+        return None
+    try:
+        return float(v)
+    except ValueError:
+        pass
+    try:
+        dt = datetime.datetime.fromisoformat(v.replace("Z", ""))
+    except ValueError:
+        return None
+    return (dt.replace(tzinfo=None) - _EXCEL_EPOCH).total_seconds() / 86400
+
+
+def keep_latest_submissions(rows):
+    """One row per person: when someone submitted the form more than once, keep
+    their LATER submission (by Completion time, else file order) and drop the rest.
+    A person is who person_key() says (the email, else the name). Rows with
+    neither (anonymous Forms rows) are never merged. Returns (kept rows in file
+    order, number of rows dropped)."""
+    if not rows:
+        return rows, 0
+    headers = _header_union(rows)
+    name_col, email_col = _find_name_col(headers), _find_email_col(headers)
+    time_col = next((h for h in headers if h.strip().lower() == "completion time"), None)
+    latest = {}  # person -> (sort key, row index)
+    for i, r in enumerate(rows):
+        key = person_key(r.get(email_col) if email_col else None, r.get(name_col) if name_col else None)
+        if key is None:
+            continue
+        t = _submitted_at(r.get(time_col)) if time_col else None
+        rank = (t if t is not None else float("-inf"), i)
+        if key not in latest or rank > latest[key][0]:
+            latest[key] = (rank, i)
+    keep = {i for _, i in latest.values()}
+    kept = [r for i, r in enumerate(rows)
+            if i in keep or person_key(r.get(email_col) if email_col else None,
+                                       r.get(name_col) if name_col else None) is None]
+    return kept, len(rows) - len(kept)
+
+
+def load_survey_rows(path):
+    """The rows every count is made from: load_rows, then one row per person
+    (keep_latest_submissions). Returns (rows, repeat submissions dropped).
+    question-catalogue.py uses it too, so the agents' numbers match the dashboard's."""
+    return keep_latest_submissions(load_rows(path))
 
 
 _META_RE = re.compile(r"^(id|start time|completion time|last modified.*|email.*|name)$", re.I)
@@ -732,8 +787,12 @@ class QuoteGrounder:
         self.cells_by_name = {}  # normalised respondent name -> [(header, raw cell), ...]
         self.rows = []
         cells = []
+        self.repeat_submissions = 0
         for path in paths:
-            rows = load_rows(path)
+            # one row per person (the later submission), so every tally, base,
+            # profile and quote check below counts each person once
+            rows, dropped = load_survey_rows(path)
+            self.repeat_submissions += dropped
             self.rows.extend(rows)
             for row in rows:
                 name_col = _find_name_col(list(row.keys()))
@@ -1768,7 +1827,9 @@ def main():
     overview = build_overview(quant, qual, sentiment, rf, question_breakdown)
 
     if extracted:
-        response_count = len({n for n in extracted["respondents"] if n}) or len(grounder.rows)
+        # one row per person (keep_latest_submissions), anonymous rows included:
+        # the same people every question's base is drawn from
+        response_count = len(grounder.rows)
     else:
         response_count = whole(first(qmeta, "totalResponses", "responseCount", default=None))
     if not response_count:
@@ -1833,12 +1894,16 @@ def main():
             "Excluded email addresses (never carried from agent outputs)",
             "Demoted logistics questions",
             f"Assembled {len(people['respondents'])} people profiles",
-        ] + ([f"Extracted {blockers['blockedCount']} blocked people from the standing "
+        ] + ([f"Kept the later of {grounder.repeat_submissions} repeat submission(s): "
+              f"each person counts once"] if grounder and grounder.repeat_submissions else [])
+          + ([f"Extracted {blockers['blockedCount']} blocked people from the standing "
               f"blocked question (Blockers tab)"] if blockers else []),
         "qualityScore": 90,
         "quoteVerification": grounder.summary() if grounder else {"status": "SKIPPED — no raw survey file found"},
         "numberCheck": number_check,
         "untaggedDropped": tagger.dropped,
+        # rows dropped because the same person submitted again (the later one is kept)
+        "repeatSubmissions": grounder.repeat_submissions if grounder else 0,
     }
 
     out_path = args.out or os.path.join(d, "consolidated.json")

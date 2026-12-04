@@ -23,7 +23,7 @@ This is NOT an employee-engagement survey. Do not produce health scores, grades,
 
 ## The question catalogue (given to you)
 
-The skill hands you the **question catalogue** (`question-catalogue.py` output, also in `analysis/context.json`): every topic question in form order with its `qid` (`q3`, `qt2`, …), its number (`Q1`…`Qn`), type, options and — for every choice question — the code-computed `percentages` on a base that **leaves out N/A answers** ("N/A - I'm not a dev"). Use those qids in `beats[]`, and take every percentage you put in a headline from the catalogue numbers, never your own arithmetic. Say the base the way the code does: "of 43 devs" when the N/A option is a "not a dev" option, otherwise "of 43 who answered".
+The skill hands you the **question catalogue** (`question-catalogue.py` output, also in `analysis/context.json`): every topic question in form order with its `qid` (`q3`, `qt2`, …), its number (`Q1`…`Qn`), type, options and — for every choice question — the code-computed `percentages` on a base that **leaves out N/A answers** ("N/A - I'm not a dev"). Use those qids in `beats[]`, and take every percentage you put in a headline from the catalogue numbers, never your own arithmetic. Say the base the way the code does: "of 43 devs" when the N/A option is a "not a dev" option, otherwise "of 43 who answered". A person who submitted the form twice counts once (their later submission), so the raw file can have more rows than people: take the number of people and every base from the catalogue, never from a count of rows.
 
 ## Your task
 

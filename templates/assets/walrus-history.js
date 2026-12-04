@@ -80,9 +80,17 @@
     return item;
   }
 
-  function renderGroup(doc, label, entries) {
+  // qnum: this dashboard's tag for the question (Q4), so two slots in one
+  // card (the rule and video ratings) are told apart.
+  function renderGroup(doc, label, entries, qnum) {
     var g = el(doc, 'div', 'walrus-history-group');
-    g.appendChild(el(doc, 'p', 'walrus-history-label', label));
+    var head = el(doc, 'p', 'walrus-history-label');
+    if (qnum) {
+      head.appendChild(el(doc, 'span', 'qtag', qnum));
+      head.appendChild(doc.createTextNode(' '));
+    }
+    head.appendChild(doc.createTextNode(label));
+    g.appendChild(head);
     entries.slice(0, MAX_PER_GROUP).forEach(function (e) { g.appendChild(renderItem(doc, e)); });
     return g;
   }
@@ -94,8 +102,9 @@
     if (!valid.length) return false;
     var after = valid.filter(function (e) { return e.when === 'after'; }).sort(newestFirst);
     var before = valid.filter(function (e) { return e.when === 'before'; }).sort(newestFirst);
-    if (after.length) slot.appendChild(renderGroup(doc, 'Asked again', after));
-    if (before.length) slot.appendChild(renderGroup(doc, 'Last time we asked', before));
+    var qnum = slot.getAttribute('data-qnum') || '';
+    if (after.length) slot.appendChild(renderGroup(doc, 'Asked again', after, qnum));
+    if (before.length) slot.appendChild(renderGroup(doc, 'Last time we asked', before, qnum));
     var withGroup = valid.filter(function (e) { return e.groupId; })[0];
     if (withGroup) {
       var p = el(doc, 'p', 'walrus-history-item');
@@ -166,7 +175,9 @@
     var request;
     try {
       request = fetchFn('/api/history/' + encodeURIComponent(slug), {
-        credentials: 'same-origin', headers: { Accept: 'application/json' },
+        // 'manual': an expired session's redirect to sign-in becomes a non-200
+        // no-op instead of starting a sign-in from a background request
+        credentials: 'same-origin', redirect: 'manual', headers: { Accept: 'application/json' },
       });
     } catch (e) { return Promise.resolve(false); }
 

@@ -19,8 +19,11 @@ render = tdc.render
 chapter = tdc.chapter
 
 
+QNUM = {"q1": "Q1", "q2": "Q2", "q3": "Q3", "q4": "Q4"}
+
+
 def slot(qid):
-    return f'<div class="walrus-history" data-qid="{qid}" hidden></div>'
+    return f'<div class="walrus-history" data-qid="{qid}" data-qnum="{QNUM[qid]}" hidden></div>'
 
 
 def with_blockers():
@@ -60,6 +63,16 @@ def test_multi_question_beat_gets_a_slot_each():
     team = chapter(render(c), "team")
     beat = re.search(r'<article class="ssw-card beat .*?Two at once.*?</article>', team, re.S).group(0)
     assert slot("q2") in beat and slot("q4") in beat
+
+
+def test_a_question_never_gets_two_slots():
+    # a story beat that also covers the rule rating, and two beats sharing a question
+    c = copy.deepcopy(FIXTURE)
+    c["story"]["beats"] = [{"headline": "Root and rule", "qids": ["q4", "q1"], "quotes": []},
+                           {"headline": "Root again", "qids": ["q4", "q2"], "quotes": []}]
+    html = render(c)
+    for qid in ("q1", "q2", "q4"):
+        assert html.count(f'data-qid="{qid}"') == 1, (qid, html.count(f'data-qid="{qid}"'))
 
 
 def test_person_names_marked(html_with_blockers):
@@ -102,11 +115,12 @@ def test_history_script_inlined_once(html):
     with open(os.path.join(HERE, "assets", "walrus-history.js"), encoding="utf-8") as f:
         src = f.read().strip()
     assert src, "walrus-history.js is empty"
-    assert html.count(src) == 1, "script not inlined exactly once"
+    inlined = src.replace("</", "<\\/")      # the renderer splits "</" so it can't close the tag
+    assert html.count(inlined) == 1, "script not inlined exactly once"
     assert html.count("walrusHistory") >= 1
     # inlined as a plain inline script (no external src the portal CSP would block)
     m = re.search(r'<script data-walrus-history>(.*?)</script>', html, re.S)
-    assert m and src in m.group(1)
+    assert m and inlined in m.group(1)
     # a placeholder never leaks
     assert "{{HISTORY_SCRIPT}}" not in html
 
@@ -125,6 +139,7 @@ def main():
     html = render(FIXTURE)
     test_each_beat_has_history_slot_per_qid(html)
     test_multi_question_beat_gets_a_slot_each()
+    test_a_question_never_gets_two_slots()
     test_person_names_marked(render(with_blockers()))
     test_response_lists_mark_names(html)
     test_history_script_inlined_once(html)

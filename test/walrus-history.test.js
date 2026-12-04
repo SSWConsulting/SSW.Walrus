@@ -87,7 +87,7 @@ function h(tag, attrs, ...kids) {
 function makePage() {
   const body = h('body', {},
     h('article', { class: 'ssw-card beat' },
-      h('div', { class: 'walrus-history', 'data-qid': 'q2', hidden: '' }),
+      h('div', { class: 'walrus-history', 'data-qid': 'q2', 'data-qnum': 'Q2', hidden: '' }),
       h('div', { class: 'flex' },
         h('div', { class: 'avatar', 'data-person': 'Jane Citizen' }, 'JC'),
         h('p', { class: 'quote-attribution' }, '— ', h('span', { 'data-person': 'Jane Citizen' }, 'Jane Citizen')))),
@@ -179,6 +179,8 @@ test('dashboard slug taken from the first path segment', async () => {
     assert.equal(calls.length, 1, pathname);
     assert.equal(calls[0].url, want);
     assert.equal(calls[0].opts.credentials, 'same-origin');
+    // an expired session must not follow the portal's redirect into a sign-in
+    assert.equal(calls[0].opts.redirect, 'manual');
   }
 });
 
@@ -212,9 +214,23 @@ test('fills slot with "Last time we asked" for before and "Asked again" for afte
   assert.ok(hrefs.includes('/ai-cli-jan/'));
   assert.equal(hrefs.filter((x) => x.startsWith('/compare')).length, 1, 'one compare link per slot');
 
+  // each group label carries this dashboard's question tag, so two slots in one card are told apart
+  const tags = slot.querySelectorAll('.qtag');
+  assert.equal(tags.length, 2);
+  assert.ok(tags.every((t) => t.textContent === 'Q2'));
+
   // a question with no history keeps its slot hidden and empty
   assert.equal(slotOf(document, 'q3').hidden, true);
   assert.equal(slotOf(document, 'q3').childNodes.length, 0);
+});
+
+test('several later weeks are listed newest first under "Asked again"', async () => {
+  const { document } = makePage();
+  const later = (date, slug) => ({ ...HISTORY.questions.q2[2], surveyDate: date, dashboardSlug: slug });
+  const body = { questions: { q2: [later('2027-01-15', 'jan'), later('2027-06-04', 'jun'), later('2027-03-05', 'mar')] } };
+  await walrusHistory.start({ document, location: PORTAL, fetch: okFetch(body, []) });
+  const hrefs = links(slotOf(document, 'q2')).map((a) => a.href);
+  assert.deepEqual(hrefs.slice(0, 3), ['/jun/', '/mar/', '/jan/']);
 });
 
 test('only "Last time we asked" when every week is before; no compare link without a group id', async () => {

@@ -121,11 +121,21 @@ def person_name(name, cls=""):
     return f'<span{klass} data-person="{esc(name)}">{esc(name)}</span>'
 
 
-def history_slots(qs):
+def history_slots(qs, slotted=None):
     """One hidden "Last time we asked" slot per question; walrus-history.js
-    fills and shows it only when the portal's /api/history answers."""
-    return "".join(f'<div class="walrus-history" data-qid="{esc(q.get("id"))}" hidden></div>'
-                   for q in qs if q.get("id"))
+    fills and shows it only when the portal's /api/history answers. `slotted`
+    (a set shared across one render) keeps a question to one slot per page
+    when two beats cover it. data-qnum tags the slot with this week's Qn."""
+    out = []
+    for q in qs:
+        qid = q.get("id")
+        if not qid or (slotted is not None and qid in slotted):
+            continue
+        if slotted is not None:
+            slotted.add(qid)
+        out.append(f'<div class="walrus-history" data-qid="{esc(qid)}" '
+                   f'data-qnum="{esc(q.get("number") or "")}" hidden></div>')
+    return "".join(out)
 
 
 def paginated_responses(items, render_item, noun="responses"):
@@ -1096,7 +1106,7 @@ def _see_all(cards, label="See all answers"):
     )
 
 
-def render_beat(beat, qmap, photos, quiet=False):
+def render_beat(beat, qmap, photos, quiet=False, slotted=None):
     qs = [qmap[i] for i in beat.get("qids") or [] if i in qmap]
     tags = "".join(qtag(q.get("number")) for q in qs)
     quotes = (beat.get("quotes") or [])[:2]
@@ -1106,7 +1116,7 @@ def render_beat(beat, qmap, photos, quiet=False):
         f'<div class="flex items-center gap-2 mb-2">{tags}</div>'
         f'<h3 class="{size} font-bold text-ssw-charcoal mb-4">{esc(beat.get("headline"))}</h3>'
         + (f'<div class="max-w-2xl">{render_beat_chart(qs[0])}</div>' if qs else "")
-        + history_slots(qs)
+        + history_slots(qs, slotted)
         + (f'<div class="space-y-4 mt-5">{"".join(_quote_html(q, photos) for q in quotes)}</div>' if quotes else "")
         + _see_all([_question_card(q) for q in qs])
         + '</article>'
@@ -1137,7 +1147,7 @@ def _is_content_rating(q):
     return q.get("kind") == "rating" and bool(_CONTENT_RATING_RE.search(q.get("text", "")))
 
 
-def render_content_ratings(qs):
+def render_content_ratings(qs, slotted=None):
     """The rule + video ratings: last in Chapter 2, small and quiet."""
     if not qs:
         return ""
@@ -1155,7 +1165,7 @@ def render_content_ratings(qs):
     return (
         '<article class="ssw-card beat--quiet p-6 mb-6">'
         '<h3 class="text-base font-semibold text-ssw-gray-600 mb-2">How the rule and video landed</h3>'
-        + "".join(rows) + history_slots(qs) + _see_all([_question_card(q) for q in qs]) + '</article>'
+        + "".join(rows) + history_slots(qs, slotted) + _see_all([_question_card(q) for q in qs]) + '</article>'
     )
 
 
@@ -1197,12 +1207,13 @@ def render_team_chapter(c):
     beats += [{"headline": q.get("insight") or q.get("commentary") or q.get("text"), "qids": [q.get("id")],
                "quotes": []}
               for q in uncovered if q not in all_na]
+    slotted = set()
     return (
         _chapter_heading("team", "The structured answers, biggest finding first.")
         + render_focus_summary(c.get("focusSummary"))
-        + "".join(render_beat(b, qmap, photos) for b in beats)
+        + "".join(render_beat(b, qmap, photos, slotted=slotted) for b in beats)
         + render_all_na(all_na)
-        + render_content_ratings(content)
+        + render_content_ratings(content, slotted)
         + render_stance(c.get("sentimentOverview"))
     )
 

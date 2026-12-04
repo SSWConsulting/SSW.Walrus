@@ -1,0 +1,68 @@
+/* Compare, Rules and Insights pages. Builds on portal-pages.css (cards, bars, tags, avatars). */
+
+/* Compare: one column per week; every column lists the same rows in the same order. */
+.compare-grid { display: grid; gap: 16px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 720px) {
+  .compare-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .compare-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .compare-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1040px) { .compare-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.compare-col h2 { font-size: 18px; }
+.compare-col h2 a { color: var(--charcoal); text-decoration: none; }
+.compare-col h2 a:hover { color: var(--primary); }
+.compare-grid .bar, .rule-week .bar { grid-template-columns: minmax(0, 40%) 1fr 44px; }
+.compare-grid .bar-label, .rule-week .bar-label { overflow-wrap: anywhere; min-width: 0; }
+.bar.not-asked .bar-value, .bar.not-asked .bar-label { color: var(--muted); }
+.not-asked-note { margin: 8px 0 0; }
+.qtext { margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
+.qtext a, .examples a { color: inherit; }
+.qtext .qnum { margin-right: 4px; }
+.card p.small { margin: 0 0 8px; }
+.card .tag { margin: 0 4px 4px 0; }
+
+/* Rules */
+.rule-card h2 { font-size: 18px; }
+.rule-mean { margin: 4px 0 0; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rule-mean .muted { font-size: 14px; font-weight: 500; }
+.rule-week h2 { font-size: 18px; }
+.rule-week h2 a, .person { color: var(--charcoal); text-decoration: none; }
+.rule-week h2 a:hover, .person:hover { color: var(--primary); }
+.rule-week h3 { font-size: 14px; margin: 0 0 8px; }
+.rule-week-body { display: grid; gap: 24px; grid-template-columns: 1fr; }
+@media (min-width: 860px) { .rule-week-body { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
+.comments { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.comments blockquote.quote { margin-top: 6px; overflow-wrap: anywhere; }
+.person { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+
+/* Insights */
+.insight-section { margin: 0 0 40px; scroll-margin-top: 16px; }
+.insight-section > h2 { font-size: 22px; margin: 0 0 4px; }
+.insight-section > .lead { margin-bottom: 16px; }
+.ranks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: rank; }
+.rank { counter-increment: rank; position: relative; background: #fff; border: 1px solid var(--border); border-left: 4px solid #d1d5db; border-radius: 8px; padding: 16px 20px 16px 52px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.rank::before { content: counter(rank); position: absolute; left: 16px; top: 18px; width: 24px; text-align: center; font: 600 14px "IBM Plex Mono", ui-monospace, monospace; color: var(--muted); }
+.rank-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.rank p.small { margin: 8px 0 0; }
+.pair { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.examples { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; font-size: 14px; }
+.examples .example { line-height: 1.5; overflow-wrap: anywhere; }
+.examples blockquote.quote { margin-top: 6px; }
+.example-ref { margin-top: 2px; }
+.examples a.person { color: var(--charcoal); }
+.gap-tag { font-size: 14px; padding: 4px 12px; background: #f3f4f6; color: var(--charcoal); }
+.lens-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 16px; padding: 16px; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
+.lens-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 0; }
+.lens-form label:first-child { flex: 1 1 320px; }
+.lens-form select { font: inherit; font-size: 14px; color: var(--charcoal); padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; max-width: 100%; }
+.lens-form button { font: inherit; font-weight: 600; padding: 9px 18px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; cursor: pointer; }
+.lens-form button:hover { filter: brightness(.95); }
+.lens-col h3 { margin: 0 0 4px; font-size: 16px; }
+@media (max-width: 640px) {
+  .rank { padding: 14px 14px 14px 40px; }
+  .rank::before { left: 8px; }
+  .lens-form label:first-child { flex-basis: 100%; }
+  .lens-form select { width: 100%; }
+  /* Keep each option on one line in the side-by-side cards: label, bar, value. */
+  .compare-grid .bar .bar-label, .rule-week .bar .bar-label { grid-column: auto; }
+}

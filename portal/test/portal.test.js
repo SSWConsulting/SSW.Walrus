@@ -59,7 +59,7 @@ const files = {
 };
 
 async function withServer(options, fn) {
-  const logger = { error() {}, warn() {} };
+  const logger = { error() {}, warn() {}, info(line) { (options.events ||= []).push(JSON.parse(line)); } };
   const server = createServer(createHandler({ config, auth: fakeAuth(staff), reports: fakeReports(files), logger, ...options }));
   await new Promise((r) => server.listen(0, r));
   try {
@@ -214,6 +214,42 @@ test('sign out clears the session and goes to IdentityServer', () => withServer(
   assert.match(res.headers['set-cookie'][0], /^__Host-walrus_session=; .*Max-Age=0/);
   assert.match(res.headers['set-cookie'][1], /^__Host-walrus_idt=; .*Max-Age=0/);
 }));
+
+test('a dashboard can ask who is signed in', () => withServer({}, async (port) => {
+  const res = await call(port, '/auth/me', { headers: { cookie: sessionCookie() } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { email: 'jane@ssw.com.au', name: 'Jane' });
+  const anon = await call(port, '/auth/me');
+  assert.equal(anon.status, 401);
+  assert.equal(anon.headers.location, undefined);
+}));
+
+test('the portal walrus mark is the same file as the dashboards', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const portal = await readFile(new URL('../public/walrus-logo.svg', import.meta.url), 'utf8');
+  const dashboards = await readFile(new URL('../../templates/assets/walrus-logo.svg', import.meta.url), 'utf8');
+  assert.equal(portal, dashboards, 'copy templates/assets/walrus-logo.svg to portal/public/');
+});
+
+test('sign-ins and dashboard views are logged with the email', async () => {
+  const events = [];
+  await withServer({ events }, async (port) => {
+    const cookie = sessionCookie();
+    await call(port, '/ai-cli-tools/', { headers: { cookie } });
+    await call(port, '/ai-cli-tools/walkthrough.mp4', { headers: { cookie } });
+    await call(port, '/', { headers: { cookie } });
+  });
+  assert.deepEqual(events, [{ walrusEvent: 'DashboardView', email: 'jane@ssw.com.au', survey: 'ai-cli-tools' }]);
+});
+
+test('a sign-in is logged once, and a refused sign-in is not', async () => {
+  const events = [];
+  await withServer({ events }, async (port) => { await signIn(port); });
+  assert.deepEqual(events, [{ walrusEvent: 'SignIn', email: 'jane@ssw.com.au' }]);
+  const refused = [];
+  await withServer({ events: refused, auth: fakeAuth({ ...staff, email: 'jane@gmail.com' }) }, async (port) => { await signIn(port); });
+  assert.deepEqual(refused, []);
+});
 
 test('config rejects unsafe settings', () => {
   const base = { PORTAL_ORIGIN: 'https://walrus.example.com', DASHBOARD_STORAGE_ACCOUNT: 'sawalrustestweb', PORTAL_SESSION_KEY: KEY.toString('base64') };

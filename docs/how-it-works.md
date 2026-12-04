@@ -274,3 +274,14 @@ node scripts/migrate-dashboards.js ... --replace --manifest manifest.json   # de
 `--replace` leaves one `{survey}/index.html` in `$web` that redirects to the portal, so
 links in old emails still work after a sign-in. That is why the deploy workflow keeps the
 static website enabled.
+
+### Who reads the dashboards
+
+The portal writes one JSON line to stdout for each sign-in (`SignIn`) and each dashboard opened
+(`DashboardView`, with the survey). Both carry the person's email. The recap video and other files
+are not counted. A diagnostic setting sends the portal's console and HTTP logs to the
+`log-walrus-<env>` Log Analytics workspace (`infra/modules/monitoring.bicep`), kept for a year.
+Only the portal logs go there: the Container App Job's output stays out, because it is large.
+
+The saved queries are in `infra/queries/portal-usage.kql`: every event, who opened each dashboard,
+and readers per dashboard. Open the workspace's **Logs** blade in the Azure portal and paste one.

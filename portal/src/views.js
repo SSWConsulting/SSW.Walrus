@@ -1,3 +1,8 @@
+import { readFileSync } from 'node:fs';
+
+// The same walrus mark as the dashboards (templates/assets/walrus-logo.svg). Inline, so the CSS can animate it.
+const WALRUS_SVG = readFileSync(new URL('../public/walrus-logo.svg', import.meta.url), 'utf8').trim();
+
 export const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
@@ -24,13 +29,14 @@ export function shell(title, body, user, { styles = [], active = '', wide = fals
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} · SSW Walrus</title>
-<link rel="icon" href="/ssw-logo.png">
+<link rel="icon" type="image/svg+xml" href="/walrus-logo.svg">
 <link rel="stylesheet" href="/portal.css">
 ${styles.map((name) => `<link rel="stylesheet" href="/assets/${escapeHtml(name)}.css">`).join('\n')}
 </head>
 <body>
-<header class="topbar"><a href="/" class="brand"><img src="/ssw-logo.png" alt="SSW" height="28"><span>Walrus</span></a>${nav}${account}</header>
+<header class="topbar"><a href="/" class="brand"><img class="brand-ssw" src="/ssw-logo.png" alt="SSW"><span class="brand-divider" aria-hidden="true"></span><span class="walrus-mark" aria-hidden="true">${WALRUS_SVG}</span><span class="brand-text"><span class="brand-name">Walrus</span><span class="brand-sub">Survey Intelligence</span></span></a>${nav}${account}</header>
 <main${wide ? ' class="wide"' : ''}>${body}</main>
+<script src="/walrus.js" defer></script>
 </body>
 </html>`;
 }

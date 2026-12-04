@@ -21,6 +21,8 @@ const PUBLIC_FILES = {
   // The result email loads the logo by absolute URL before anyone signs in.
   '/ssw-logo.png': { file: new URL('../public/ssw-logo.png', import.meta.url), type: 'image/png', cache: 'public, max-age=86400' },
   '/portal.css': { file: new URL('../public/portal.css', import.meta.url), type: 'text/css; charset=utf-8', cache: 'public, max-age=3600' },
+  '/walrus-logo.svg': { file: new URL('../public/walrus-logo.svg', import.meta.url), type: 'image/svg+xml', cache: 'public, max-age=86400' },
+  '/walrus.js': { file: new URL('../public/walrus.js', import.meta.url), type: 'application/javascript; charset=utf-8', cache: 'public, max-age=3600' },
 };
 
 // Static page assets (CSS/JS/SVG for the cross-survey pages). Public: they hold no survey data.
@@ -75,6 +77,9 @@ function parseRange(header, size) {
 
 // warehouse: { get() -> Promise<DatabaseSync | null> } (src/warehouse.js), or null when not configured.
 export function createHandler({ config, auth, reports, warehouse = null, logger = console }) {
+  // One JSON line per sign-in and per dashboard view. App Service sends console output to the
+  // Log Analytics workspace (AppServiceConsoleLogs), where infra/queries/ reads it back.
+  const track = (event, fields) => logger.info(JSON.stringify({ walrusEvent: event, ...fields }));
   // SSW.People profile photos come from raw.githubusercontent.com.
   const pageCsp = `default-src 'self'; img-src 'self' https://raw.githubusercontent.com; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self' ${config.issuer}; base-uri 'none'`;
 
@@ -185,6 +190,7 @@ export function createHandler({ config, auth, reports, warehouse = null, logger 
         const hint = idToken ? seal(config.sessionKey, 'id_token', { idToken }, SESSION_SECONDS) : '';
         res.setHeader('Set-Cookie', [clear, cookie(SESSION, session, SESSION_SECONDS),
           ...(hint && hint.length < MAX_COOKIE ? [cookie(ID_TOKEN, hint, SESSION_SECONDS)] : [])]);
+        track('SignIn', { email: normalizedEmail(claims.email) });
         return redirect(res, transaction.returnTo);
       }
 
@@ -204,6 +210,12 @@ export function createHandler({ config, auth, reports, warehouse = null, logger 
         res.setHeader('Allow', 'GET, HEAD');
         return html(req, res, 405, messagePage('Not allowed', 'This address only supports reading.'));
       }
+      // The dashboards are static files, so they ask here who is signed in to show the account bar.
+      if (url.pathname === '/auth/me') {
+        return user
+          ? send(req, res, 200, 'application/json', JSON.stringify({ email: user.email, name: user.name }))
+          : send(req, res, 401, 'application/json', '{"signedIn":false}');
+      }
       if (!user) return redirect(res, `/auth/login?returnTo=${encodeURIComponent(safeReturnTo(`${url.pathname}${url.search}`))}`);
 
       const page = matchRoute(url.pathname);
@@ -221,7 +233,13 @@ export function createHandler({ config, auth, reports, warehouse = null, logger 
       }
       const name = blobName(url.pathname);
       if (!name) return html(req, res, 404, messagePage('Not found', 'There is no dashboard at this address.'));
-      return await streamBlob(req, res, name);
+      await streamBlob(req, res, name);
+      // A dashboard is one index.html; its video and other files are not separate views.
+      // 304 counts too: the dashboards revalidate on every open, so a repeat visit is a 304.
+      if (req.method === 'GET' && name.endsWith('/index.html') && (res.statusCode === 200 || res.statusCode === 304)) {
+        track('DashboardView', { email: user.email, survey: name.slice(0, -'/index.html'.length) });
+      }
+      return undefined;
     } catch (error) {
       logger.error('Walrus portal request failed', { path: req.url, code: error.code, message: error.message });
       if (res.headersSent) return res.destroy();

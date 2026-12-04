@@ -26,6 +26,16 @@ import re
 import sys
 
 
+def inline_svg(name):
+    """A logo from templates/assets as inline <svg> markup, so CSS can animate its parts."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", name)
+    try:
+        with open(p, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def logo_data_uri(name="ssw-logo.png"):
     """Inline a logo from templates/assets as a base64 data URI (self-contained HTML)."""
     p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", name)
@@ -1332,6 +1342,7 @@ def main():
         "{{CHAPTER_SECTIONS}}": "".join(_chapter_section(cid, present, bodies[cid]()) for cid in present),
         "{{SSW_LOGO}}": logo_data_uri(),
         "{{WALRUS_LOGO}}": logo_data_uri("walrus-logo.svg"),
+        "{{WALRUS_LOGO_SVG}}": inline_svg("walrus-logo.svg"),
         "{{SURVEY_NAME}}": esc(meta.get("surveyName") or meta.get("topic") or "Survey"),
         "{{DATE}}": esc(meta.get("dateRange") or ""),
         "{{RESPONSE_COUNT}}": esc(meta.get("responseCount") or 0),

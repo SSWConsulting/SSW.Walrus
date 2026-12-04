@@ -6,6 +6,8 @@ import { randomBytes } from 'node:crypto';
 import { createHandler } from '../src/app.js';
 import { blobName, isSswStaff, loadConfig, safeReturnTo } from '../src/config.js';
 import { seal } from '../src/session.js';
+import { pageRoutes } from '../src/pages/index.js';
+import { notBuiltYet } from '../src/pages/stub.js';
 
 const KEY = randomBytes(32);
 const config = {
@@ -275,20 +277,34 @@ test('helpers keep paths and return targets inside the portal', () => {
 
 // --- Cross-survey page seams (the warehouse contract) ---
 
-test('stub pages need a session, then answer 501 until built', () => withServer({}, async (port) => {
-  assert.equal((await call(port, '/people/')).status, 302);
-  for (const path of ['/people', '/people/ava-nguyen', '/compare', '/rules/ai-cli-tools', '/insights']) {
-    const res = await call(port, path, { headers: { cookie: sessionCookie() } });
-    assert.equal(res.status, 501, path);
+test('cross-survey pages need a session', () => withServer({}, async (port) => {
+  for (const path of ['/people', '/people/ava-nguyen', '/compare', '/rules/ai-cli-tools', '/insights', '/api/history/ai-cli-tools']) {
+    const res = await call(port, path);
+    assert.equal(res.status, 302, path);
   }
 }));
 
-test('page routes receive the warehouse database', () => withServer({ warehouse: { get: async () => 'the-db' } }, async (port) => {
-  const res = await call(port, '/api/history/ai-cli-tools', { headers: { cookie: sessionCookie() } });
-  assert.equal(res.status, 501);
-  assert.equal(res.headers['content-type'], 'application/json; charset=utf-8');
-  assert.deepEqual(JSON.parse(res.body), { error: 'not-built' });
-}));
+test('a page that is not built yet answers 501', async () => {
+  const out = await notBuiltYet('Example')();
+  assert.equal(out.status, 501);
+  assert.match(out.html, /Example page is not built yet/);
+});
+
+test('page routes receive the warehouse database and can answer JSON', async () => {
+  const seen = [];
+  pageRoutes.unshift({ name: 'probe', match: (p) => (p === '/probe-route' ? {} : null), handle: async ({ db }) => { seen.push(db); return { status: 200, json: { ok: true } }; } });
+  try {
+    await withServer({ warehouse: { get: async () => 'the-db' } }, async (port) => {
+      const res = await call(port, '/probe-route', { headers: { cookie: sessionCookie() } });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['content-type'], 'application/json; charset=utf-8');
+      assert.deepEqual(JSON.parse(res.body), { ok: true });
+    });
+  } finally {
+    pageRoutes.shift();
+  }
+  assert.deepEqual(seen, ['the-db']);
+});
 
 test('/assets/portal-pages.css is public', () => withServer({}, async (port) => {
   const res = await call(port, '/assets/portal-pages.css');

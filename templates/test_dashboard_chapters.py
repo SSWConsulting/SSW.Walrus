@@ -372,6 +372,20 @@ def blockers_sit_below_the_divider_only_when_present(html):
     assert "← Back to the start" in chapter(out, "next")
 
 
+def people_sort_orders_by_name_and_by_rating():
+    """Each People card carries its rank in both orders; no average sorts last."""
+    def person(name, avg):
+        return {"name": name, "averageScore": avg, "responseCount": 1, "numericResponses": [],
+                "textResponses": [], "flags": [], "photoUrl": None}
+    html = bd.render_people_cards({"respondents": [
+        person("cara Lee", 3.5), person("Bob Jones", None), person("Alice Smith", 4.0), person("Dan Wu", 4.0)]})
+    ranks = re.findall(r"order: peopleSort === 'rating' \? (\d+) : (\d+)", html)
+    rating = [int(r) for r, _ in ranks]
+    alpha = [int(a) for _, a in ranks]
+    assert alpha == [2, 1, 0, 3], alpha      # Alice, Bob, cara, Dan (case ignored)
+    assert rating == [2, 3, 0, 1], rating    # Alice 4.0, Dan 4.0, cara 3.5, Bob none
+
+
 def main():
     html = render(FIXTURE)
     test_beat_shows_headline_tag_and_base(html)
@@ -391,6 +405,7 @@ def main():
     test_write_ins_grouped_as_other()
     test_adoption_gap_not_repeated_in_signals()
     test_nav_order_and_people_last(html)
+    people_sort_orders_by_name_and_by_rating()
     blockers_sit_below_the_divider_only_when_present(html)
     test_next_buttons_chain(html)
     test_topic_lists_questions_with_numbers_and_options(html)

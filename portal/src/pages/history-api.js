@@ -18,8 +18,10 @@ const parseList = (json) => {
 const CHOICE = new Set(['single-select', 'multi-select']);
 
 // Top 3 options by people picking them; ties keep the form's option order, then A-Z for write-ins.
-function choiceSummary(rows, formOptions) {
-  const picks = rows.map((r) => parseList(r.options_json)).filter((list) => list && list.length);
+// N/A options ("I'm not a dev") are left out of the base, as on the dashboards (CLAUDE.md).
+function choiceSummary(rows, formOptions, naOptions = []) {
+  const na = new Set(naOptions);
+  const picks = rows.map((r) => (parseList(r.options_json) || []).filter((o) => !na.has(o))).filter((list) => list.length);
   const counts = new Map();
   for (const list of picks) for (const option of new Set(list)) counts.set(option, (counts.get(option) || 0) + 1);
   const order = (o) => { const i = formOptions.indexOf(o); return i === -1 ? formOptions.length : i; };
@@ -42,7 +44,7 @@ export function historyFor(db, dashboardSlug) {
   if (!week) return null;
 
   const members = db.prepare(`SELECT mine.qid AS for_qid, mine.group_id, w.week_id, w.dashboard_slug, w.survey_date, w.topic,
-      q.qid, q.number, q.type, q.options_json
+      q.qid, q.number, q.type, q.options_json, q.na_options_json
     FROM question_groups mine
     JOIN question_groups other ON other.group_id = mine.group_id AND other.week_id <> mine.week_id
     JOIN weeks w ON w.week_id = other.week_id
@@ -54,7 +56,7 @@ export function historyFor(db, dashboardSlug) {
   const questions = {};
   for (const m of members) {
     let summary = null;
-    if (CHOICE.has(m.type)) summary = choiceSummary(answersOf.all(m.week_id, m.qid), parseList(m.options_json) || []);
+    if (CHOICE.has(m.type)) summary = choiceSummary(answersOf.all(m.week_id, m.qid), parseList(m.options_json) || [], parseList(m.na_options_json) || []);
     else if (m.type === 'rating') summary = ratingSummary(answersOf.all(m.week_id, m.qid));
     if (!summary) continue; // free text, or nobody answered: nothing to compare
     const before = m.survey_date < week.survey_date || (m.survey_date === week.survey_date && m.week_id < week.week_id);

@@ -245,7 +245,7 @@ test('history returns other weeks in the same group with before/after', async ()
 test('history lists several earlier weeks newest first', async () => {
   const db = fixtureDb();
   db.exec(`INSERT INTO weeks VALUES ('2026-02-01-ctf-ai', '2026-02-01', 'ai-feb', 'AI in February', NULL, NULL, NULL, 2, NULL, NULL, NULL);
-    INSERT INTO questions VALUES ('2026-02-01-ctf-ai', 'q5', 5, 'single-select', 'topic', 'Favourite AI CLI?', NULL, '["Claude Code","Copilot CLI"]', NULL);
+    INSERT INTO questions VALUES ('2026-02-01-ctf-ai', 'q5', 5, 'single-select', 'topic', 'Favourite AI CLI?', NULL, '["Claude Code","Copilot CLI"]', NULL, '[]');
     INSERT INTO answers VALUES ('2026-02-01-ctf-ai', 'q5', 'pk_ava', NULL, NULL, '["Copilot CLI"]'), ('2026-02-01-ctf-ai', 'q5', 'pk_ben', NULL, NULL, '["Copilot CLI"]');
     INSERT INTO question_groups VALUES ('g-aaaaaaaaaaaa', '2026-02-01-ctf-ai', 'q5', 'ai+options');`);
   const { json } = await get(historyRoutes, '/api/history/ai-cli-tools', { db });
@@ -367,4 +367,15 @@ test('a walrus.db that opens but fails its queries falls back like a missing one
   } finally {
     console.warn = warn;
   }
+});
+
+test('history leaves N/A answers out of the choice base, as the dashboards do', async () => {
+  const db = fixtureDb();
+  db.exec(`INSERT INTO weeks VALUES ('2026-02-01-ctf-ai', '2026-02-01', 'ai-feb', 'AI in February', NULL, NULL, NULL, 3, NULL, NULL, NULL);
+    INSERT INTO questions VALUES ('2026-02-01-ctf-ai', 'q5', 5, 'single-select', 'topic', 'Favourite AI CLI?', NULL, '["Claude Code","Copilot CLI","Not a dev"]', NULL, '["Not a dev"]');
+    INSERT INTO answers VALUES ('2026-02-01-ctf-ai', 'q5', 'pk_ava', NULL, NULL, '["Claude Code"]'), ('2026-02-01-ctf-ai', 'q5', 'pk_ben', NULL, NULL, '["Copilot CLI"]'), ('2026-02-01-ctf-ai', 'q5', 'pk_chloe', NULL, NULL, '["Not a dev"]');
+    INSERT INTO question_groups VALUES ('g-aaaaaaaaaaaa', '2026-02-01-ctf-ai', 'q5', 'ai+options');`);
+  const { json } = await get(historyRoutes, '/api/history/ai-cli-tools', { db });
+  const feb = json.questions.q2.find((h) => h.weekId === '2026-02-01-ctf-ai');
+  assert.deepEqual(feb.summary, { type: 'choice', base: 2, top: [{ option: 'Claude Code', percent: 50 }, { option: 'Copilot CLI', percent: 50 }] });
 });

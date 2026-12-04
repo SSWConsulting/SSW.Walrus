@@ -215,6 +215,12 @@ static file under `portal/public/`. Styling follows the SSW Design System like t
 
 ### 7. Dashboard changes (`build-dashboard.py` + template)
 
+- **Updates carry through (Brady's suggestion, decided by Eddie 04/12/2026).** Each week's
+  `consolidated.json` is the source of truth. On every deploy, every stored week is re-rendered from
+  it with the current `build-dashboard.py` (code only, no AI, milliseconds per week) and its
+  `index.html` re-uploaded, so template changes reach every past dashboard. Rejected: rendering live
+  from JSON in the portal/browser — same result, but a rewrite of the renderer.
+
 - A small "Last time we asked" slot per beat, filled at view time by a same-origin `fetch` to
   `/api/history/{slug}`. Hidden when the fetch fails (surge deploys, no history).
 - Every person name/face links to `/people/{name-slug}` when served from the portal (detected at

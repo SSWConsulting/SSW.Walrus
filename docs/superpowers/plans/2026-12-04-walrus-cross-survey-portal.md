@@ -245,6 +245,7 @@ topic gaps `[{"weekId","qid","personKey","text"}]` (≤ 5).
 ## Workstream 1: Job pipeline + infra (session "pipeline")
 
 **Files:** `templates/build-consolidated.py`, `templates/test_person_keys.py` (new),
+`scripts/rerender-dashboards.js` (new), `test/rerender-dashboards.test.js` (new),
 `processor.js`, `processor-lib.js`, `test/processor-lib.test.js`, `upload-dashboard.js`,
 `test/upload-dashboard.test.js` (new), `infra/main.bicep`, `infra/modules/dashboardStorage.bicep`,
 `infra/modules/portal.bicep`, `infra/modules/managedIdentity.bicep` (reuse for a 2nd identity),
@@ -287,6 +288,21 @@ topic gaps `[{"weekId","qid","personKey","text"}]` (≤ 5).
   (`id-walrus-portal-{env}`) with Reader role assignments scoped to the two containers and Key Vault
   Secrets User; switch `portal.bicep` to it. Keep the job identity's existing Contributor.
   `az bicep build --file infra/main.bicep` succeeds. Update `docs/how-it-works.md`. Commit.
+- [ ] **Task 1.5 — re-render every dashboard on deploy ("updates carry through").** New
+  `scripts/rerender-dashboards.js` + `test/rerender-dashboards.test.js`. For every
+  `data/weeks/{weekId}/` with a `week.json` whose `dashboardSlug` is set: download `consolidated.json`,
+  run `python3 templates/build-dashboard.py <consolidated> templates/survey-dashboard.html <tmp>/index.html`,
+  and upload **only** `index.html` to `reports/{dashboardSlug}/index.html` with the same content type
+  and `title` metadata `upload-dashboard.js` sets (export its `dashboardTitle`). When
+  `reports/{dashboardSlug}/walkthrough.mp4` (and `-poster.jpg`) exist, create zero-byte placeholders
+  of those names next to the temp `index.html` so the renderer embeds the player; never upload them.
+  A week that fails to render is logged and skipped; the run exits non-zero only if every week
+  failed. Tests (fake containers + a fake renderer): `rerenders each stored week to its dashboard
+  slug`; `uploads only index.html`; `keeps the recap player when the video exists`;
+  `skips weeks without dashboardSlug`; `one failed week does not stop the others`. CLI:
+  `node scripts/rerender-dashboards.js --account <name> [--only <weekId>]`. Add a step to
+  `.github/workflows/azure-deploy.yml` after the job image and portal deploy (same storage access as
+  the migrate workflow), and a manual "Re-render dashboards" `workflow_dispatch`. Commit.
 
 ## Workstream 2: Warehouse builder + roster (session "warehouse")
 

@@ -18,6 +18,9 @@ export function loadConfig(env = process.env) {
   const container = env.DASHBOARD_CONTAINER || 'reports';
   // $web is the public static website: serving it here would sign people in to read public files.
   if (container === '$web') throw new Error('DASHBOARD_CONTAINER must be a private container, not $web');
+  // walrus.db (the cross-survey history) is read from this private container.
+  const dataContainer = env.DATA_CONTAINER || 'data';
+  if (dataContainer === '$web') throw new Error('DATA_CONTAINER must be a private container, not $web');
   const sessionKey = Buffer.from(env.PORTAL_SESSION_KEY, 'base64');
   if (sessionKey.length !== 32) throw new Error('PORTAL_SESSION_KEY must be 32 bytes, base64-encoded');
   const extraHosts = (env.PORTAL_ALIAS_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean);
@@ -32,6 +35,9 @@ export function loadConfig(env = process.env) {
     redirectUri: `${origin.origin}/auth/callback`,
     account: env.DASHBOARD_STORAGE_ACCOUNT,
     container,
+    dataContainer,
+    // Local copy of walrus.db. App Service keeps /tmp per instance, which is all this needs.
+    warehousePath: env.WALRUS_DB_PATH || '/tmp/walrus.db',
     sessionKey,
     port: Number(env.PORT || 8080),
   };

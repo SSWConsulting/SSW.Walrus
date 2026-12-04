@@ -1,0 +1,41 @@
+/* Shared building blocks for the cross-survey pages (SSW Design System look, like the dashboards).
+   Page-specific styles go in their own file under /assets/ and are added with shell(..., { styles }). */
+main.wide { max-width: 1120px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.stack { display: grid; gap: 12px; }
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.card { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 20px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.card h2, .card h3 { margin: 0 0 8px; }
+a.card { display: block; color: var(--charcoal); text-decoration: none; }
+a.card:hover { box-shadow: 0 4px 12px rgba(0,0,0,.08); border-color: rgba(205,66,66,.4); }
+.tag { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #f3f4f6; color: var(--charcoal); font-size: 12px; font-weight: 600; }
+.tag.red { background: #fef2f2; color: #991b1b; }
+.tag.amber { background: #fffbeb; color: #92400e; }
+.tag.green { background: #f0fdf4; color: #166534; }
+.qnum { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; color: var(--muted); }
+.avatar { border-radius: 50%; object-fit: cover; flex: none; background: #e5e7eb; }
+.avatar-initials { display: inline-flex; align-items: center; justify-content: center; color: #4b5563; font-weight: 600; }
+.avatar-24 { width: 24px; height: 24px; font-size: 10px; }
+.avatar-32 { width: 32px; height: 32px; font-size: 12px; }
+.avatar-48 { width: 48px; height: 48px; font-size: 16px; }
+.avatar-96 { width: 96px; height: 96px; font-size: 32px; }
+.bars { display: grid; gap: 6px; }
+.bar { display: grid; grid-template-columns: minmax(120px, 30%) 1fr 48px; align-items: center; gap: 8px; font-size: 14px; }
+.bar-track { height: 10px; background: #f3f4f6; border-radius: 999px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--primary); border-radius: 999px; }
+.bar-value { text-align: right; font-variant-numeric: tabular-nums; }
+/* Bar widths without inline styles (the CSP forbids style=): w0 … w100 in steps of 5. */
+.w0{width:0}.w5{width:5%}.w10{width:10%}.w15{width:15%}.w20{width:20%}.w25{width:25%}.w30{width:30%}.w35{width:35%}.w40{width:40%}.w45{width:45%}.w50{width:50%}.w55{width:55%}.w60{width:60%}.w65{width:65%}.w70{width:70%}.w75{width:75%}.w80{width:80%}.w85{width:85%}.w90{width:90%}.w95{width:95%}.w100{width:100%}
+.table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.table th, .table td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 14px; vertical-align: top; }
+.table th { background: #f9fafb; font-weight: 600; }
+blockquote.quote { margin: 0; padding: 8px 14px; border-left: 3px solid #d1d5db; color: var(--charcoal); }
+.subnav { display: flex; gap: 16px; margin: 0 0 24px; font-size: 14px; flex-wrap: wrap; }
+.subnav a { color: var(--muted); text-decoration: none; }
+.subnav a[aria-current="page"], .subnav a:hover { color: var(--primary); }
+.search { display: flex; gap: 8px; margin: 0 0 16px; }
+.search input { flex: 1; font: inherit; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.search button { font: inherit; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; cursor: pointer; }
+@media (max-width: 640px) { main { margin: 24px auto; padding: 0 16px; } .bar { grid-template-columns: 1fr 48px; } .bar .bar-label { grid-column: 1 / -1; } }

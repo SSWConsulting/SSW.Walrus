@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { blobName, isSswStaff, normalizedEmail, safeReturnTo } from './config.js';
 import { seal, unseal } from './session.js';
-import { listSurveys } from './storage.js';
-import { messagePage, signInButton, surveysPage } from './views.js';
+import { matchRoute } from './pages/index.js';
+import { messagePage, signInButton } from './views.js';
 
 const SESSION = '__Host-walrus_session';
 // The ID token is kept only as the sign-out hint. It has its own cookie, so if a browser
@@ -22,6 +22,11 @@ const PUBLIC_FILES = {
   '/ssw-logo.png': { file: new URL('../public/ssw-logo.png', import.meta.url), type: 'image/png', cache: 'public, max-age=86400' },
   '/portal.css': { file: new URL('../public/portal.css', import.meta.url), type: 'text/css; charset=utf-8', cache: 'public, max-age=3600' },
 };
+
+// Static page assets (CSS/JS/SVG for the cross-survey pages). Public: they hold no survey data.
+const ASSETS_DIR = new URL('../public/assets/', import.meta.url);
+const ASSET_RE = /^\/assets\/([a-z0-9][a-z0-9-]*\.(css|js|svg))$/;
+const ASSET_TYPES = { css: 'text/css; charset=utf-8', js: 'application/javascript; charset=utf-8', svg: 'image/svg+xml' };
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
@@ -68,8 +73,10 @@ function parseRange(header, size) {
   return start <= end && start < size ? { start, end } : 'unsatisfiable';
 }
 
-export function createHandler({ config, auth, reports, logger = console }) {
-  const pageCsp = `default-src 'self'; img-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self' ${config.issuer}; base-uri 'none'`;
+// warehouse: { get() -> Promise<DatabaseSync | null> } (src/warehouse.js), or null when not configured.
+export function createHandler({ config, auth, reports, warehouse = null, logger = console }) {
+  // SSW.People profile photos come from raw.githubusercontent.com.
+  const pageCsp = `default-src 'self'; img-src 'self' https://raw.githubusercontent.com; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self' ${config.issuer}; base-uri 'none'`;
 
   async function streamBlob(req, res, name) {
     const blob = reports.getBlobClient(name);
@@ -131,6 +138,17 @@ export function createHandler({ config, auth, reports, logger = console }) {
       if (asset && readOnly) {
         return send(req, res, 200, asset.type, await readFile(asset.file), { 'Cache-Control': asset.cache });
       }
+      const assetMatch = readOnly && ASSET_RE.exec(url.pathname);
+      if (assetMatch) {
+        let body;
+        try {
+          body = await readFile(new URL(assetMatch[1], ASSETS_DIR));
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          return html(req, res, 404, messagePage('Not found', 'There is no file at this address.'));
+        }
+        return send(req, res, 200, ASSET_TYPES[assetMatch[2]], body, { 'Cache-Control': 'public, max-age=300' });
+      }
 
       res.setHeader('Content-Security-Policy', pageCsp);
       const jar = readCookies(req);
@@ -188,7 +206,13 @@ export function createHandler({ config, auth, reports, logger = console }) {
       }
       if (!user) return redirect(res, `/auth/login?returnTo=${encodeURIComponent(safeReturnTo(`${url.pathname}${url.search}`))}`);
 
-      if (url.pathname === '/') return html(req, res, 200, surveysPage(await listSurveys(reports), user));
+      const page = matchRoute(url.pathname);
+      if (page) {
+        const db = warehouse ? await warehouse.get() : null;
+        const out = await page.route.handle({ req, url, user, db, params: page.params, reports });
+        if (out.json !== undefined) return send(req, res, out.status, 'application/json; charset=utf-8', JSON.stringify(out.json));
+        return html(req, res, out.status, out.html);
+      }
 
       // /{survey} must end with a slash, or the dashboard's relative links (the recap video) break.
       const parts = url.pathname.split('/').filter(Boolean);

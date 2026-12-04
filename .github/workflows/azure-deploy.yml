@@ -105,3 +105,17 @@ jobs:
           done
           echo "::error::$PORTAL_ORIGIN/ did not redirect to sign-in. Check the portal-session-key Key Vault secret and the app logs."
           exit 1
+
+      # "Updates carry through": every stored week's dashboard is re-rendered from its
+      # consolidated.json (data/weeks/{weekId}/) with the renderer in this commit, and only
+      # its index.html re-uploaded, so template changes reach past dashboards. Code only, no
+      # AI. Fails the run only when every week failed; with no stored weeks it does nothing.
+      - name: Re-render stored dashboards
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          KEY=$(az storage account keys list -n "$DASHBOARD_ACCOUNT" -g "$AZURE_RESOURCE_GROUP" --query "[0].value" -o tsv)
+          echo "::add-mask::$KEY"
+          DASHBOARD_STORAGE_KEY="$KEY" node scripts/rerender-dashboards.js --account "$DASHBOARD_ACCOUNT" 2>&1 \
+            | tee "$RUNNER_TEMP/rerender.txt"
+          { echo '```'; cat "$RUNNER_TEMP/rerender.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

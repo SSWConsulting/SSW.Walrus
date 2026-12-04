@@ -130,7 +130,8 @@ Bicep adds both containers.
 
 ### 2. `consolidated.json` additions (additive — old fields untouched)
 
-- `metadata.slug`, `metadata.surveyDate` (ISO `YYYY-MM-DD`, from the file name / Logic App date).
+- (`weekId`, `surveyDate` and `dashboardSlug` live in a `week.json` manifest the job writes next to
+  `consolidated.json`, since `build-consolidated.py` doesn't know them. See the plan's contract.)
 - `people.respondents[].personKey` — `sha256(lower(trim(email)))`, hex. Stamped by
   `build-consolidated.py` from the raw file. Never rendered. When a row has no email, falls back to
   `name:` + normalised name (the `[SSW]` tag stripped, as #31 does).

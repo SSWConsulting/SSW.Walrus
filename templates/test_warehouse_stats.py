@@ -102,6 +102,23 @@ def test_contrarian_ignores_multi_select_and_free_text():
     assert contrarian(db, "p1")[0] == 10
 
 
+def test_contrarian_plurality_is_never_minority():
+    # A fragmented question: the top answer has only 20%. Picking it is agreeing with the most
+    # common answer, so it is not a minority answer, even though 20% < 25%. Ties with the top
+    # answer count as the top answer too.
+    db = new_db()
+    seed_contrarian(db, 10, 0)
+    add_q(db, "w1", "q30", "single-select", list("ABCDEF"))
+    picks = {"p1": "A", "p2": "A", "p3": "B", "p4": "B", "p5": "C", "p6": "C", "p7": "D", "p8": "D",
+             "p9": "E", "p10": "F"}
+    for p, o in picks.items():
+        add_a(db, "w1", "q30", p, o)
+    stats.compute_all(db, {})
+    assert contrarian(db, "p1")[:2] == (11, 0), contrarian(db, "p1")
+    assert contrarian(db, "p3")[1] == 0
+    assert not any(e["qid"] == "q30" for e in contrarian(db, "p1")[3])
+
+
 def test_contrarian_needs_10():
     db = new_db()
     seed_contrarian(db, 9, 3)

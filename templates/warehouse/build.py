@@ -33,6 +33,7 @@ _RULE_WORD_RE = re.compile(r"\brule\b", re.I)
 _TASK_RE = re.compile(r"\btask\b", re.I)
 _TYPES = {"rating", "single-select", "multi-select", "free-text"}
 MAX_TAGS, MAX_TAG_LEN = 3, 40
+MIN_OPTION_OVERLAP = 0.6
 
 
 def log(msg):
@@ -115,6 +116,11 @@ def load_weeks(data_dir):
             continue
         manifest = dict(manifest)
         manifest["weekId"] = manifest.get("weekId") or d.name
+        if manifest["weekId"] != d.name:
+            # the folder is weeks/{weekId}/ by contract; a manifest naming another week is a stray copy
+            log(f"WARNING: skipping {d.name}: its week.json says weekId {manifest['weekId']!r}")
+            skipped.append(d.name)
+            continue
         m = re.search(r"\d{4}-\d{2}-\d{2}", manifest["weekId"])
         manifest["surveyDate"] = manifest.get("surveyDate") or (m.group() if m else "")
         weeks.append((manifest, cons))
@@ -175,7 +181,7 @@ def build_warehouse(data_dir, out_db):
     try:
         db.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
         alias = resolve_identities(weeks)
-        _insert_weeks(db, weeks, alias)
+        weeks = _insert_weeks(db, weeks, alias, skipped)
         _insert_people(db, weeks, alias, roster_doc)
         _insert_groups(db, groups_doc)
         _insert_tags(db, tags_doc, alias)
@@ -201,70 +207,86 @@ def build_warehouse(data_dir, out_db):
     return summary
 
 
-def _insert_weeks(db, weeks, alias):
+def _insert_weeks(db, weeks, alias, skipped):
+    """One malformed week is skipped (and reported), never fatal to every other week."""
+    kept = []
     for manifest, cons in weeks:
-        wid = manifest["weekId"]
-        meta = cons.get("metadata") or {}
-        ctx = cons.get("context") or {}
-        rule = ctx.get("rule") if isinstance(ctx.get("rule"), dict) else {}
-        exec_sum = cons.get("executiveSummary") or {}
-        beats = _as_list((cons.get("story") or {}).get("beats"))
-        headline = next((b.get("headline") for b in beats if isinstance(b, dict) and b.get("headline")), None) \
-            or next(iter(_as_list(exec_sum.get("bullets"))), None)
-        respondents = _respondents(cons)
-        week_rule_url = meta.get("ruleUrl") or rule.get("url")
-        db.execute("INSERT INTO weeks VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
-            wid, manifest["surveyDate"], manifest.get("dashboardSlug") or None,
-            meta.get("topic") or meta.get("surveyName") or wid, ctx.get("idea") or None,
-            week_rule_url or None, meta.get("ruleTitle") or rule.get("title") or None,
-            int(meta.get("responseCount") or len(respondents)),
-            cons.get("overallGrade") or None, exec_sum.get("overallVerdict") or None, headline))
+        db.execute("SAVEPOINT week")
+        try:
+            _insert_week(db, manifest, cons, alias)
+        except Exception as e:  # noqa: BLE001
+            db.execute("ROLLBACK TO week")
+            log(f"WARNING: skipping {manifest['weekId']}: {type(e).__name__}: {e}")
+            skipped.append(manifest["weekId"])
+        else:
+            kept.append((manifest, cons))
+        db.execute("RELEASE week")
+    return kept
 
-        # N/A options ("Not a dev") per choice question: left out of every base, like the dashboards
-        na_by_qid = {}
-        for b in _as_list(cons.get("questionBreakdown")):
-            if isinstance(b, dict) and b.get("id"):
-                na_by_qid[b["id"]] = [_strip_number(o) for o in _as_list(b.get("naOptions")) if str(o).strip()]
-        qids, by_number = set(), {}
-        for q in _as_list(ctx.get("questions")):
-            if not isinstance(q, dict) or not q.get("qid"):
+
+def _insert_week(db, manifest, cons, alias):
+    wid = manifest["weekId"]
+    meta = cons.get("metadata") or {}
+    ctx = cons.get("context") or {}
+    rule = ctx.get("rule") if isinstance(ctx.get("rule"), dict) else {}
+    exec_sum = cons.get("executiveSummary") or {}
+    beats = _as_list((cons.get("story") or {}).get("beats"))
+    headline = next((b.get("headline") for b in beats if isinstance(b, dict) and b.get("headline")), None) \
+        or next(iter(_as_list(exec_sum.get("bullets"))), None)
+    respondents = _respondents(cons)
+    week_rule_url = meta.get("ruleUrl") or rule.get("url")
+    db.execute("INSERT INTO weeks VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
+        wid, manifest["surveyDate"], manifest.get("dashboardSlug") or None,
+        meta.get("topic") or meta.get("surveyName") or wid, ctx.get("idea") or None,
+        week_rule_url or None, meta.get("ruleTitle") or rule.get("title") or None,
+        int(meta.get("responseCount") or len(respondents)),
+        cons.get("overallGrade") or None, exec_sum.get("overallVerdict") or None, headline))
+
+    # N/A options ("Not a dev") per choice question: left out of every base, like the dashboards
+    na_by_qid = {}
+    for b in _as_list(cons.get("questionBreakdown")):
+        if isinstance(b, dict) and b.get("id"):
+            na_by_qid[b["id"]] = [_strip_number(o) for o in _as_list(b.get("naOptions")) if str(o).strip()]
+    qids, by_number = set(), {}
+    for q in _as_list(ctx.get("questions")):
+        if not isinstance(q, dict) or not q.get("qid"):
+            continue
+        qtype = q.get("type") if q.get("type") in _TYPES else "free-text"
+        text = str(q.get("text") or "")
+        about = classify_about(qtype, text)
+        m = _RULE_URL_RE.search(text)
+        rule_url = m.group().rstrip(".,;") if m else (week_rule_url if about == "rule" else None)
+        choice = qtype in ("single-select", "multi-select")
+        options = [str(o) for o in _as_list(q.get("options"))] if choice else []
+        na = [o for o in na_by_qid.get(q["qid"], []) if o in options] if choice else []
+        db.execute(
+            "INSERT OR REPLACE INTO questions (week_id, qid, number, type, about, text, summary, options_json,"
+            " rule_url, na_options_json) VALUES (?,?,?,?,?,?,?,?,?,?)", (
+                wid, q["qid"], _qnum_int(q.get("number")), qtype, about, text,
+                q.get("summary") or None, _dumps(options), rule_url, _dumps(na)))
+        qids.add(q["qid"])
+        by_number[str(q.get("number"))] = q["qid"]
+
+    keys_by_name = {}
+    for name, pk, p in respondents:
+        final = alias.get(pk, pk)
+        keys_by_name[name] = final
+        keys_by_name.setdefault(normalise_name(name), final)
+        for a in _as_list(p.get("answers")):
+            if not isinstance(a, dict) or a.get("qid") not in qids:
                 continue
-            qtype = q.get("type") if q.get("type") in _TYPES else "free-text"
-            text = str(q.get("text") or "")
-            about = classify_about(qtype, text)
-            m = _RULE_URL_RE.search(text)
-            rule_url = m.group().rstrip(".,;") if m else (week_rule_url if about == "rule" else None)
-            choice = qtype in ("single-select", "multi-select")
-            options = [str(o) for o in _as_list(q.get("options"))] if choice else []
-            na = [o for o in na_by_qid.get(q["qid"], []) if o in options] if choice else []
-            db.execute(
-                "INSERT OR REPLACE INTO questions (week_id, qid, number, type, about, text, summary, options_json,"
-                " rule_url, na_options_json) VALUES (?,?,?,?,?,?,?,?,?,?)", (
-                    wid, q["qid"], _qnum_int(q.get("number")), qtype, about, text,
-                    q.get("summary") or None, _dumps(options), rule_url, _dumps(na)))
-            qids.add(q["qid"])
-            by_number[str(q.get("number"))] = q["qid"]
+            value, text, options = a.get("value"), a.get("text"), a.get("options")
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                value = None
+            text = text.strip() if isinstance(text, str) and text.strip() else None
+            options = [str(o) for o in options] if isinstance(options, list) and options else None
+            if value is None and text is None and options is None:
+                continue
+            db.execute("INSERT OR REPLACE INTO answers VALUES (?,?,?,?,?,?)", (
+                wid, a["qid"], final, value, text, _dumps(options) if options else None))
 
-        keys_by_name = {}
-        for name, pk, p in respondents:
-            final = alias.get(pk, pk)
-            keys_by_name[name] = final
-            keys_by_name.setdefault(normalise_name(name), final)
-            for a in _as_list(p.get("answers")):
-                if not isinstance(a, dict) or a.get("qid") not in qids:
-                    continue
-                value, text, options = a.get("value"), a.get("text"), a.get("options")
-                if isinstance(value, bool) or not isinstance(value, (int, float)):
-                    value = None
-                text = text.strip() if isinstance(text, str) and text.strip() else None
-                options = [str(o) for o in options] if isinstance(options, list) and options else None
-                if value is None and text is None and options is None:
-                    continue
-                db.execute("INSERT OR REPLACE INTO answers VALUES (?,?,?,?,?,?)", (
-                    wid, a["qid"], final, value, text, _dumps(options) if options else None))
-
-        _insert_quotes(db, wid, cons, keys_by_name, by_number)
-        _insert_blockers(db, wid, cons.get("blockers"), keys_by_name, alias)
+    _insert_quotes(db, wid, cons, keys_by_name, by_number)
+    _insert_blockers(db, wid, cons.get("blockers"), keys_by_name, alias)
 
 
 def _person_for(keys_by_name, name):
@@ -367,13 +389,28 @@ def _insert_people(db, weeks, alias, roster_doc):
             r.get("jobTitle") or None, r.get("sswPeopleSlug") or None, len(cur["weeks"])))
 
 
+def _comparable(questions):
+    """The same check the enrichment gate makes, repeated here so a stale cache entry can never
+    put unlike questions side by side: one type, and for choice questions every pair of option
+    sets overlapping by >= 60% (|A & B| / max(|A|, |B|), lower-cased)."""
+    if len({t for t, _ in questions}) != 1:
+        return False
+    for i, (t, a) in enumerate(questions):
+        for _, b in questions[i + 1:]:
+            if t in ("single-select", "multi-select") and (a or b):
+                if len(a & b) / max(len(a), len(b)) < MIN_OPTION_OVERLAP:
+                    return False
+    return True
+
+
 def _insert_groups(db, doc):
     """Question groups from the AI cache, kept only where every member is a stored question.
     A question sits in at most one group (first group, by id, wins)."""
     groups = doc.get("groups") if isinstance(doc, dict) else None
     if not isinstance(groups, dict):
         return
-    stored = set(db.execute("SELECT week_id, qid FROM questions").fetchall())
+    stored = {(w, q): (t, {o.lower() for o in json.loads(opts)}) for w, q, t, opts in
+              db.execute("SELECT week_id, qid, type, options_json FROM questions")}
     taken = set()
     for gid in sorted(groups):
         g = groups[gid] or {}
@@ -382,6 +419,9 @@ def _insert_groups(db, doc):
         if not basis or not members or any(m not in stored for m in members):
             if members:
                 log(f"skipping question group {gid}: unknown basis or a member that is not stored")
+            continue
+        if not _comparable([stored[m] for m in members]):
+            log(f"skipping question group {gid}: its questions differ in type or options")
             continue
         members = [m for m in dict.fromkeys(members) if m not in taken]
         if len(members) < 2:

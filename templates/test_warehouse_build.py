@@ -232,6 +232,24 @@ def test_week_without_manifest_is_skipped():
     assert summary["skipped"] == ["2026-08-14-ctf-dotnet-aspire"], summary
 
 
+def test_malformed_week_is_skipped_not_fatal():
+    root = tempfile.mkdtemp()
+    shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
+    bad = Path(root) / "weeks" / "2026-08-14-ctf-dotnet-aspire" / "consolidated.json"
+    cons = json.loads(bad.read_text())
+    cons["metadata"]["responseCount"] = "six"
+    bad.write_text(json.dumps(cons))
+    # a copy of a week whose manifest claims an existing weekId
+    dup = Path(root) / "weeks" / "2026-12-01-ctf-copy"
+    shutil.copytree(Path(root) / "weeks" / "2026-05-02-ctf-ai-cli-tools", dup)
+    db, summary = build(root)
+    assert sorted(summary["skipped"]) == ["2026-08-14-ctf-dotnet-aspire", "2026-12-01-ctf-copy"], summary
+    assert count(db, "weeks") == 2
+    assert count(db, "answers", "WHERE week_id='2026-08-14-ctf-dotnet-aspire'") == 0
+    assert count(db, "questions", "WHERE week_id='2026-08-14-ctf-dotnet-aspire'") == 0
+    assert count(db, "blockers", "WHERE week_id='2026-08-14-ctf-dotnet-aspire'") == 0
+
+
 def test_group_members_missing_from_db_are_dropped():
     root = tempfile.mkdtemp()
     shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
@@ -242,6 +260,23 @@ def test_group_members_missing_from_db_are_dropped():
     gpath.write_text(json.dumps(g))
     db, _ = build(root)
     assert count(db, "question_groups", "WHERE group_id='g-cccccccccccc'") == 0
+
+
+def test_group_of_unlike_questions_is_dropped():
+    # A stale cache entry (say a re-run reused a qid) must never put unlike questions side by side.
+    root = tempfile.mkdtemp()
+    shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
+    gpath = Path(root) / "derived" / "question-groups.json"
+    g = json.loads(gpath.read_text())
+    g["groups"]["g-dddddddddddd"] = {"basis": "ai+options", "members": [   # rating vs single-select
+        {"weekId": "2026-08-14-ctf-dotnet-aspire", "qid": "q1"}, {"weekId": "2026-11-27-ctf-ai-cli-tools", "qid": "q2"}]}
+    g["groups"]["g-eeeeeeeeeeee"] = {"basis": "ai+options", "members": [   # options barely overlap
+        {"weekId": "2026-05-02-ctf-ai-cli-tools", "qid": "q2"}, {"weekId": "2026-08-14-ctf-dotnet-aspire", "qid": "q2"}]}
+    del g["groups"]["g-aaaaaaaaaaaa"]
+    gpath.write_text(json.dumps(g))
+    db, _ = build(root)
+    groups = {r[0] for r in db.execute("SELECT DISTINCT group_id FROM question_groups")}
+    assert groups == {"g-bbbbbbbbbbbb"}, groups
 
 
 def test_bad_tags_are_rejected():

@@ -85,7 +85,9 @@ def compute_contrarian(db, structured):
         majority, majority_n = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0]
         for person, ans in by_person.items():
             answered[person] += 1
-            if counts[ans] / n < MINORITY_SHARE:
+            # under 25%, and not the (joint) most common answer: on a fragmented question the
+            # top answer can itself be under 25%, and picking it is agreeing with the most people
+            if counts[ans] / n < MINORITY_SHARE and counts[ans] < majority_n:
                 minority[person] += 1
                 examples[person].append({"weekId": week, "qid": qid, "answer": ans, "majority": majority,
                                          "majorityPercent": _whole(100 * majority_n / n)})

@@ -37,6 +37,12 @@ param dashboardStorageAccountName string
 @description('Private container the dashboards are uploaded to')
 param dashboardContainer string
 
+@description('Private container each week\'s structured data + walrus.db are stored in')
+param dataContainer string
+
+@description('Private container the raw survey exports are kept in (job only)')
+param rawContainer string
+
 @description('Walrus portal host the dashboard links point at, e.g. app-walrus-portal-staging.azurewebsites.net')
 param dashboardBaseUrl string
 
@@ -81,10 +87,12 @@ resource containerAppJob 'Microsoft.App/jobs@2023-11-02-preview' = {
     environmentId: containerAppEnvironment.id
     configuration: {
       triggerType: 'Manual'
-      // Must exceed processor.js PHASE1_TIMEOUT_MS + PHASE2_TIMEOUT_MS (45+25min)
-      // so a phase-1 hang leaves room for the dashboard phase before the replica
-      // is SIGTERM'd. Normal runs finish in ~15min (rendering is script-driven).
-      replicaTimeout: 5400
+      // Must exceed processor.js PHASE1_TIMEOUT_MS + PHASE2_TIMEOUT_MS +
+      // HISTORY_TIMEOUT_MS (45+25+15 min) with room to write the result, so a
+      // phase-1 hang still leaves time for the dashboard phase, the history step
+      // and the email before the replica is SIGTERM'd. The Logic App waits up to
+      // 140 min. Normal runs finish in ~15min (rendering is script-driven).
+      replicaTimeout: 6000
       replicaRetryLimit: 0
       manualTriggerConfig: {
         parallelism: 1
@@ -135,6 +143,15 @@ resource containerAppJob 'Microsoft.App/jobs@2023-11-02-preview' = {
             {
               name: 'DASHBOARD_BASE_URL'
               value: dashboardBaseUrl
+            }
+            // Cross-survey history (processor.js stores each week, then rebuilds walrus.db)
+            {
+              name: 'DATA_CONTAINER'
+              value: dataContainer
+            }
+            {
+              name: 'RAW_CONTAINER'
+              value: rawContainer
             }
             // Recap walkthrough voice (record-walkthrough skill). The ElevenLabs
             // key itself comes from Key Vault (secret elevenlabs-api-key); these

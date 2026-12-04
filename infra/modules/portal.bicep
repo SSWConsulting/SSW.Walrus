@@ -18,7 +18,7 @@ param location string
 @description('Cost category tag')
 param costCategoryTag object
 
-@description('User-assigned managed identity resource ID (reads reports + the Key Vault secret)')
+@description('The portal\'s own user-assigned identity (Blob Data Reader on reports + data, Key Vault Secrets User)')
 param managedIdentityId string
 
 @description('User-assigned managed identity client ID')
@@ -32,6 +32,9 @@ param dashboardStorageAccountName string
 
 @description('Private container the dashboards are uploaded to')
 param dashboardContainer string
+
+@description('Private container holding walrus.db (the cross-survey pages read it)')
+param dataContainer string
 
 @description('Canonical portal origin. Must match the redirect URI registered in IdentityServer.')
 param portalOrigin string
@@ -101,6 +104,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'OIDC_CLIENT_ID', value: oidcClientId }
         { name: 'DASHBOARD_STORAGE_ACCOUNT', value: dashboardStorageAccountName }
         { name: 'DASHBOARD_CONTAINER', value: dashboardContainer }
+        { name: 'DATA_CONTAINER', value: dataContainer }
         { name: 'PORTAL_SESSION_KEY', value: '@Microsoft.KeyVault(SecretUri=${keyVaultUrl}secrets/portal-session-key)' }
       ]
     }

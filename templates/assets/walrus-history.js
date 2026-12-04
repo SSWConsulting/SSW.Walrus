@@ -1,8 +1,204 @@
 // walrus-history.js — inlined into every dashboard by build-dashboard.py.
-// Filled in by Task 6.2; until then it does nothing.
+//
+// When the dashboard is served by the Walrus portal, it asks the portal for
+// /api/history/{slug} (same origin) and then:
+//   - fills each beat's hidden .walrus-history slot with the other weeks the
+//     same question was asked: "Asked again" (later weeks), then "Last time we
+//     asked" (earlier weeks), newest first, with a compact summary and links to
+//     /compare and that week's dashboard;
+//   - wraps each [data-person] name and face in a link to the person's page.
+// Anywhere else (surge, a local file, no history yet) the request fails or
+// never happens, and the page is left exactly as rendered: slots stay hidden,
+// names stay plain text. All data is written as text, never as markup.
 (function (root) {
   'use strict';
-  var walrusHistory = { start: function () {} };
-  if (typeof module === 'object' && module.exports) module.exports = walrusHistory;
-  else root.walrusHistory = walrusHistory;
+
+  var MAX_PER_GROUP = 3;
+  var PERSON_HREF = /^\/people\/[A-Za-z0-9._~%-]+\/?$/;
+
+  function auDate(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : String(iso || '');
+  }
+
+  // The dashboard slug is the first path segment: /ai-cli-tools/ -> ai-cli-tools.
+  function slugFromPath(pathname) {
+    var first = String(pathname || '').split('/').filter(Boolean)[0];
+    if (!first || /\.html?$/i.test(first)) return null;
+    try { return decodeURIComponent(first); } catch (e) { return null; }
+  }
+
+  function summaryText(s) {
+    if (!s || typeof s !== 'object') return '';
+    if (s.type === 'rating') {
+      var mean = Number(s.mean);
+      if (!isFinite(mean)) return '';
+      var n = Number(s.responseCount);
+      return 'Average ' + (Math.round(mean * 10) / 10) + '/5' + (n ? ' from ' + n : '');
+    }
+    if (s.type === 'choice') {
+      var top = (Array.isArray(s.top) ? s.top : []).filter(function (t) { return t && t.option != null; });
+      if (!top.length) return '';
+      var parts = top.map(function (t) { return String(t.option) + ' ' + Math.round(Number(t.percent) || 0) + '%'; });
+      return parts.join(', ') + (s.base ? ' of ' + s.base : '');
+    }
+    return '';
+  }
+
+  function el(doc, tag, className, text) {
+    var e = doc.createElement(tag);
+    if (className) e.className = className;
+    if (text != null) e.appendChild(doc.createTextNode(String(text)));
+    return e;
+  }
+
+  function newestFirst(a, b) {
+    var x = String(a.surveyDate || ''), y = String(b.surveyDate || '');
+    return x < y ? 1 : x > y ? -1 : 0;
+  }
+
+  function renderItem(doc, e) {
+    var item = el(doc, 'div', 'walrus-history-item');
+    item.appendChild(el(doc, 'span', 'walrus-history-date', auDate(e.surveyDate)));
+    item.appendChild(doc.createTextNode(' · '));
+    var topic = e.topic || 'That week';
+    if (e.dashboardSlug) {
+      var a = el(doc, 'a', '', topic);
+      a.href = '/' + encodeURIComponent(String(e.dashboardSlug)) + '/';
+      item.appendChild(a);
+    } else {
+      item.appendChild(doc.createTextNode(String(topic)));
+    }
+    if (e.number != null && e.number !== '') {
+      item.appendChild(doc.createTextNode(' (Q' + String(e.number).replace(/^Q/i, '') + ')'));
+    }
+    var summary = summaryText(e.summary);
+    if (summary) {
+      item.appendChild(doc.createTextNode(' — '));
+      item.appendChild(el(doc, 'span', 'walrus-history-summary', summary));
+    }
+    return item;
+  }
+
+  function renderGroup(doc, label, entries) {
+    var g = el(doc, 'div', 'walrus-history-group');
+    g.appendChild(el(doc, 'p', 'walrus-history-label', label));
+    entries.slice(0, MAX_PER_GROUP).forEach(function (e) { g.appendChild(renderItem(doc, e)); });
+    return g;
+  }
+
+  function fillSlot(doc, slot, entries) {
+    var valid = (Array.isArray(entries) ? entries : []).filter(function (e) {
+      return e && typeof e === 'object' && (e.when === 'before' || e.when === 'after');
+    });
+    if (!valid.length) return false;
+    var after = valid.filter(function (e) { return e.when === 'after'; }).sort(newestFirst);
+    var before = valid.filter(function (e) { return e.when === 'before'; }).sort(newestFirst);
+    if (after.length) slot.appendChild(renderGroup(doc, 'Asked again', after));
+    if (before.length) slot.appendChild(renderGroup(doc, 'Last time we asked', before));
+    var withGroup = valid.filter(function (e) { return e.groupId; })[0];
+    if (withGroup) {
+      var p = el(doc, 'p', 'walrus-history-item');
+      var a = el(doc, 'a', '', 'Compare every week side by side →');
+      a.href = '/compare?group=' + encodeURIComponent(String(withGroup.groupId));
+      p.appendChild(a);
+      slot.appendChild(p);
+    }
+    slot.hidden = false;
+    return true;
+  }
+
+  function markedIn(node) {
+    if (!node || node.nodeType !== 1) return [];
+    var out = node.getAttribute('data-person') != null ? [node] : [];
+    return out.concat(Array.prototype.slice.call(node.querySelectorAll('[data-person]')));
+  }
+
+  function linkNames(rootNode, people, doc) {
+    if (!people || typeof people !== 'object') return 0;
+    doc = doc || (rootNode && rootNode.ownerDocument) || root.document;
+    if (!doc) return 0;
+    var made = 0;
+    markedIn(rootNode).forEach(function (node) {
+      var parent = node.parentNode;
+      if (!parent || node.getAttribute('data-person-linked') != null) return;
+      if (parent.tagName === 'A') return;
+      var name = node.getAttribute('data-person');
+      var href = Object.prototype.hasOwnProperty.call(people, name) ? people[name] : null;
+      if (typeof href !== 'string' || !PERSON_HREF.test(href)) return;
+      var a = doc.createElement('a');
+      a.className = 'walrus-person-link' + (node.classList && node.classList.contains('avatar') ? ' walrus-person-link--face' : '');
+      a.href = href;
+      a.title = 'See ' + name + ' across every survey';
+      a.addEventListener('click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); });
+      node.setAttribute('data-person-linked', '');
+      parent.insertBefore(a, node);
+      a.appendChild(node);
+      made += 1;
+    });
+    return made;
+  }
+
+  // Names inside Alpine <template x-if> blocks (the "Show N more" lists) only
+  // reach the page when opened, so link those as they arrive.
+  function watchForNames(doc, people, MutationObserverCtor) {
+    if (!MutationObserverCtor || !doc.body) return;
+    try {
+      new MutationObserverCtor(function (records) {
+        records.forEach(function (r) {
+          Array.prototype.forEach.call(r.addedNodes || [], function (n) {
+            if (n.nodeType === 1) linkNames(n, people, doc);
+          });
+        });
+      }).observe(doc.body, { childList: true, subtree: true });
+    } catch (e) { /* no observer: names added later stay plain text */ }
+  }
+
+  function start(opts) {
+    var doc = opts && opts.document;
+    var loc = (opts && opts.location) || {};
+    var fetchFn = opts && opts.fetch;
+    if (!doc || typeof fetchFn !== 'function') return Promise.resolve(false);
+    if (loc.protocol !== 'https:' && loc.protocol !== 'http:') return Promise.resolve(false);
+    var slug = slugFromPath(loc.pathname);
+    if (!slug) return Promise.resolve(false);
+
+    var request;
+    try {
+      request = fetchFn('/api/history/' + encodeURIComponent(slug), {
+        credentials: 'same-origin', headers: { Accept: 'application/json' },
+      });
+    } catch (e) { return Promise.resolve(false); }
+
+    return Promise.resolve(request)
+      .then(function (r) { return r && r.ok && r.status === 200 ? r.json() : null; })
+      .then(function (data) {
+        if (!data || typeof data !== 'object') return false;
+        var questions = data.questions && typeof data.questions === 'object' ? data.questions : {};
+        Array.prototype.forEach.call(doc.querySelectorAll('.walrus-history'), function (slot) {
+          var qid = slot.getAttribute('data-qid');
+          if (qid && Object.prototype.hasOwnProperty.call(questions, qid)) fillSlot(doc, slot, questions[qid]);
+        });
+        var people = data.people && typeof data.people === 'object' ? data.people : null;
+        if (people) {
+          linkNames(doc.body, people, doc);
+          watchForNames(doc, people, opts.MutationObserver);
+        }
+        return true;
+      })
+      .catch(function () { return false; });
+  }
+
+  var api = { start: start, linkNames: linkNames, fillSlot: fillSlot,
+              auDate: auDate, slugFromPath: slugFromPath, summaryText: summaryText };
+
+  if (typeof module === 'object' && module.exports) {
+    module.exports = api;
+  } else {
+    root.walrusHistory = api;
+    if (root.document) {
+      start({ document: root.document, location: root.location,
+              fetch: root.fetch && root.fetch.bind(root), MutationObserver: root.MutationObserver });
+    }
+  }
 })(this);

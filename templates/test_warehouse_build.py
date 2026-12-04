@@ -259,6 +259,25 @@ def test_bad_tags_are_rejected():
     assert got == ["Ok", "Two", "Three"], got
 
 
+def test_build_fills_stats_and_rebuild_keeps_them():
+    root = tempfile.mkdtemp()
+    qs = [(f"q{i}", "single-select", f"Pick {i}", ["A", "B"]) for i in range(1, 9)]
+    for week in ("2026-01-02-ctf-a", "2026-02-02-ctf-b"):
+        people = [(f"Person {p}", key(f"p{p}@example.com"),
+                   {q[0]: ["B" if (p == 1 and q[0] in ("q1", "q2")) else "A"] for q in qs}) for p in range(1, 9)]
+        write_week(root, week, qs, people)
+    out = Path(tempfile.mkdtemp()) / "walrus.db"
+    wb.build_warehouse(Path(root), out)
+    db = sqlite3.connect(out)
+    p1 = key("p1@example.com")
+    assert db.execute("SELECT answered, minority, score FROM stats_contrarian WHERE person_key=?",
+                      (p1,)).fetchone() == (16, 4, 0.25)
+    assert count(db, "stats_twins") == 8 * 7
+    before = sorted(db.execute("SELECT * FROM stats_twins").fetchall())
+    wb.build_warehouse(Path(root), out)
+    assert sorted(sqlite3.connect(out).execute("SELECT * FROM stats_twins").fetchall()) == before
+
+
 def test_cli_builds_db():
     import subprocess
     out = Path(tempfile.mkdtemp()) / "walrus.db"

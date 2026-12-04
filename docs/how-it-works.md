@@ -285,3 +285,82 @@ Only the portal logs go there: the Container App Job's output stays out, because
 
 The saved queries are in `infra/queries/portal-usage.kql`: every event, who opened each dashboard,
 and readers per dashboard. Open the workspace's **Logs** blade in the Azure portal and paste one.
+
+---
+
+## Cross-survey data
+
+Each dashboard used to be an island: its structured data died with the job's container.
+Every week is now kept, so the portal can look across weeks (people, compare, rules,
+insights) and every past dashboard can be re-rendered when the template changes.
+
+### What is kept, and where
+
+In the dashboard storage account (`sawalrus<env>web`), next to `reports`:
+
+```
+raw/{weekId}.{csv|xlsx}                     the export as received (holds emails) - job only
+data/weeks/{weekId}/week.json               manifest: weekId, surveyDate, dashboardSlug, dashboardUrl, fileName, processedAt
+data/weeks/{weekId}/consolidated.json       as built by build-consolidated.py
+data/weeks/{weekId}/analysis/{name}.json    the four agent outputs + context.json
+data/derived/*.json, data/roster.json       AI label caches + office/role snapshot (the warehouse rebuild)
+data/walrus.db                              the SQLite database the portal reads
+```
+
+- **`weekId`** is the Logic App's date-prefixed file-name slug (`SURVEY_NAME`, e.g.
+  `2026-11-27-ctf-ai-cli-tools`). Re-running a week writes the same paths, so it is never
+  counted twice. `dashboardSlug` is the topic slug the dashboard was deployed under; a re-run
+  under a new slug just updates `week.json` (the old `reports` folder stays).
+- **Identity across weeks:** `build-consolidated.py` stamps each `people.respondents[]` (and
+  each `blockers.people[]` / `needsReview[]`) with a `personKey`: the sha256 of the lower-cased,
+  trimmed email. The email itself is never written out. A row with no address (old exports,
+  or Forms' own `anonymous`) gets `name:` + the normalised name (lower-case, `[SSW]` tag
+  stripped). Each respondent also gets `answers[]` (`{qid, value, text, options}`, one per
+  answered topic question, `qid` as in `context.questions[]`), so the database never has to
+  re-match question text.
+
+### When it is written
+
+After the dashboard deploys (and before the optional recap), `processor.js`:
+
+1. uploads `raw/{weekId}` and `data/weeks/{weekId}/` (`week.json` last, so a half-stored week
+   is never picked up), then
+2. calls `rebuildWarehouse()` from `scripts/rebuild-warehouse.js` when that file is in the
+   image, which rebuilds `data/walrus.db` from every stored week.
+
+Both are best-effort under one 15-minute cap (`HISTORY_TIMEOUT_MS`). A failure is logged and
+returned as `historyWarning` in the result JSON; the dashboard and the email are unaffected.
+A local run without `DASHBOARD_STORAGE_ACCOUNT` skips the step.
+
+### Who can read it
+
+| Identity | Access |
+|---|---|
+| `id-walrus-<env>` (the job, the Logic App) | Blob Data Contributor on the whole account |
+| `id-walrus-portal-<env>` (the portal only) | Blob Data **Reader** on `reports` and `data` (never `raw`), Key Vault Secrets User |
+| the deploy identity (GitHub Actions) | reads the account key, for the migrate and re-render workflows |
+
+The job gets `DATA_CONTAINER` and `RAW_CONTAINER`; the portal gets `DATA_CONTAINER`.
+
+### Updates carry through: re-rendering past dashboards
+
+`scripts/rerender-dashboards.js` re-renders every stored week from its `consolidated.json`
+with the current `build-dashboard.py` and uploads only `reports/{dashboardSlug}/index.html`
+(same content type and `title` metadata as `upload-dashboard.js`). When the week has a recap
+video, zero-byte placeholders of `walkthrough.mp4` / `walkthrough-poster.jpg` sit next to the
+temporary page so the player stays in; the video itself is never touched. Code only, no AI.
+
+It runs as the last step of every **Build & Deploy (Azure)** run, and by hand from the GitHub
+Action **Re-render dashboards** (optionally one `weekId`). A week that fails is logged and
+skipped; the run fails only when every week failed. From a terminal (needs Blob Data
+Contributor, or `DASHBOARD_STORAGE_KEY`):
+
+```bash
+node scripts/rerender-dashboards.js --account sawalrus<env>web [--only <weekId>]
+```
+
+### Reserved dashboard slugs
+
+The portal owns `/people`, `/rules`, `/compare`, `/insights`, `/wrapped`, `/api`, `/auth`,
+`/assets` and `/healthz`, so `upload-dashboard.js` refuses those survey names (and the
+re-render skips them).

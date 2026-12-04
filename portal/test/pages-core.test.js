@@ -228,8 +228,9 @@ test('history returns other weeks in the same group with before/after', async ()
   assert.equal(json.questions.q2.length, 1);
   assert.deepEqual({ ...may, summary: undefined }, {
     weekId: '2026-05-02-ctf-ai-cli-tools', dashboardSlug: 'ai-cli-tools-may', surveyDate: '2026-05-02',
-    topic: 'AI CLI tools', qid: 'q2', number: 2, when: 'before', summary: undefined,
+    topic: 'AI CLI tools', qid: 'q2', number: 2, when: 'before', groupId: 'g-aaaaaaaaaaaa', summary: undefined,
   });
+  assert.equal(json.questions.q1[0].groupId, 'g-bbbbbbbbbbbb', 'each entry names its group, for /compare?group=');
 
   const back = await get(historyRoutes, '/api/history/ai-cli-tools-may');
   assert.equal(back.json.questions.q2[0].when, 'after');

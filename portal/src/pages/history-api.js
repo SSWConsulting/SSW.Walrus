@@ -2,7 +2,8 @@
 // For each question of that week that sits in a question group, the other weeks in the group, newest
 // first, each with a code-computed summary: a choice question's top 3 options (whole percentages of
 // the people who answered it) or a rating's mean and response count. Plus { name: /people/slug } for
-// every respondent that week. 404 { error: 'unknown' } for a slug with no week; 503 when no walrus.db.
+// every respondent that week. Each entry also carries its groupId (additive to the contract) so a
+// dashboard can link to /compare?group={groupId}. 404 { error: 'unknown' } for a slug with no week; 503 when no walrus.db.
 // Never returns emails or person keys.
 
 const parseList = (json) => {
@@ -40,7 +41,7 @@ export function historyFor(db, dashboardSlug) {
     ORDER BY survey_date DESC, week_id DESC LIMIT 1`).get(dashboardSlug);
   if (!week) return null;
 
-  const members = db.prepare(`SELECT mine.qid AS for_qid, w.week_id, w.dashboard_slug, w.survey_date, w.topic,
+  const members = db.prepare(`SELECT mine.qid AS for_qid, mine.group_id, w.week_id, w.dashboard_slug, w.survey_date, w.topic,
       q.qid, q.number, q.type, q.options_json
     FROM question_groups mine
     JOIN question_groups other ON other.group_id = mine.group_id AND other.week_id <> mine.week_id
@@ -59,7 +60,7 @@ export function historyFor(db, dashboardSlug) {
     const before = m.survey_date < week.survey_date || (m.survey_date === week.survey_date && m.week_id < week.week_id);
     (questions[m.for_qid] ||= []).push({
       weekId: m.week_id, dashboardSlug: m.dashboard_slug, surveyDate: m.survey_date, topic: m.topic,
-      qid: m.qid, number: m.number, when: before ? 'before' : 'after', summary,
+      qid: m.qid, number: m.number, when: before ? 'before' : 'after', groupId: m.group_id, summary,
     });
   }
 

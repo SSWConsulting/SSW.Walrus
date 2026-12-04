@@ -30,3 +30,33 @@
 .comments { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .comments blockquote.quote { margin-top: 6px; overflow-wrap: anywhere; }
 .person { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+
+/* Insights */
+.insight-section { margin: 0 0 40px; scroll-margin-top: 16px; }
+.insight-section > h2 { font-size: 22px; margin: 0 0 4px; }
+.insight-section > .lead { margin-bottom: 16px; }
+.ranks { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; counter-reset: rank; }
+.rank { counter-increment: rank; position: relative; background: #fff; border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 8px; padding: 16px 20px 16px 52px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.rank::before { content: counter(rank); position: absolute; left: 16px; top: 18px; width: 24px; text-align: center; font: 600 14px "IBM Plex Mono", ui-monospace, monospace; color: var(--muted); }
+.rank-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.rank p.small { margin: 8px 0 0; }
+.pair { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.examples { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; font-size: 14px; }
+.examples .example { line-height: 1.5; overflow-wrap: anywhere; }
+.examples blockquote.quote { margin-top: 6px; }
+.examples a { color: inherit; }
+.examples a.person { color: var(--charcoal); }
+.gap-tag { font-size: 14px; padding: 4px 12px; background: #fef2f2; color: #991b1b; }
+.lens-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 16px; padding: 16px; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
+.lens-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 0; }
+.lens-form label:first-child { flex: 1 1 320px; }
+.lens-form select { font: inherit; font-size: 14px; color: var(--charcoal); padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; max-width: 100%; }
+.lens-form button { font: inherit; font-weight: 600; padding: 9px 18px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; cursor: pointer; }
+.lens-form button:hover { filter: brightness(.95); }
+.lens-col h3 { margin: 0 0 4px; font-size: 16px; }
+@media (max-width: 640px) {
+  .rank { padding: 14px 14px 14px 40px; }
+  .rank::before { left: 8px; }
+  .lens-form label:first-child { flex-basis: 100%; }
+  .lens-form select { width: 100%; }
+}

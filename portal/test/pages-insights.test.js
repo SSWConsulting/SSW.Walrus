@@ -170,3 +170,176 @@ test('unknown rule 404 and db null shows no history page', async () => {
   assert.match((await get('/rules', null)).html, /No history yet/);
   assert.match((await get('/rules/ai-cli-tools', null)).html, /No history yet/);
 });
+
+// ---------- Insights ----------
+
+const W1 = '2026-05-02-ctf-ai-cli-tools';
+const W2 = '2026-08-14-ctf-dotnet-aspire';
+const W3 = '2026-11-27-ctf-ai-cli-tools';
+// The HTML between id="{id}" and the next top-level insight section.
+const section = (html, id) => {
+  const start = html.indexOf(`id="${id}"`);
+  if (start < 0) return null;
+  const end = html.indexOf('class="insight-section"', start + 1);
+  return html.slice(start, end < 0 ? undefined : end);
+};
+// Each ranked row (<li class="rank">…</li>) inside a section.
+const ranks = (html) => html.split('<li class="rank"').slice(1);
+
+test('contrarians ranked by score with up to 5 example questions', async () => {
+  const db = fixtureDb();
+  const example = (qid, week) => ({ weekId: week, qid, answer: 'Copilot CLI', majority: 'Claude Code', majorityPercent: 60 });
+  const seven = [W1, W3, W1, W3, W1, W3, W1].map((w) => example('q2', w));
+  db.prepare('INSERT INTO stats_contrarian VALUES (?, ?, ?, ?, ?)').run('pk_ben', 20, 6, 0.3, JSON.stringify(seven));
+  // Fewer than 10 answered questions is not ranked, whatever the score.
+  db.prepare('INSERT INTO stats_contrarian VALUES (?, ?, ?, ?, ?)').run('pk_finn', 9, 9, 1, '[]');
+  const { status, html } = await get('/insights', db);
+  assert.equal(status, 200);
+  assert.match(html, /aria-current="page">Insights/);
+  const rows = ranks(section(html, 'contrarians'));
+  assert.equal(rows.length, 3, 'Ava (score 0) and Finn (9 answered) are not ranked');
+  assert.match(rows[0], /Eve Moreau/);
+  assert.match(rows[1], /Ben Carter/);
+  assert.match(rows[2], /Dan Wright/);
+  assert.match(rows[0], /answers differently from most of the team on 5 of 12 questions \(42%\)/);
+  assert.match(rows[0], /href="\/people\/eve-moreau"/);
+  // Eve's examples: the question, her answer and what most people picked.
+  assert.match(rows[0], /Favourite AI CLI/);
+  assert.match(rows[0], /Gemini CLI/);
+  assert.match(rows[0], /83% picked Claude Code/);
+  assert.match(rows[0], /27\/11\/2026/);
+  assert.equal(rows[1].split('class="example"').length - 1, 5, 'at most 5 examples');
+});
+
+test('twins lists top pairs by agreement with shared count', async () => {
+  const { html } = await get('/insights');
+  const rows = ranks(section(html, 'twins'));
+  assert.equal(rows.length, 2, 'each pair once; a pair that mostly disagrees is not a twin');
+  assert.match(rows[0], /Ava Nguyen/);
+  assert.match(rows[0], /Ben Carter/);
+  assert.match(rows[0], /94%/);
+  assert.match(rows[0], /16 questions/);
+  assert.match(rows[1], /Chloe Patel/);
+  assert.match(rows[1], /Dan Wright/);
+  assert.match(rows[1], /80%/);
+  assert.match(rows[1], /15 questions/);
+  assert.doesNotMatch(section(html, 'twins'), /25%/);
+});
+
+test('office lens filters a question\'s distribution by office', async () => {
+  const { status, html } = await get(`/insights?qid=q2&week=${W3}&by=office`);
+  assert.equal(status, 200);
+  const lens = section(html, 'lenses');
+  assert.match(lens, /Favourite AI CLI/);
+  const cols = columns(lens);
+  // Biggest group first, Unknown (no SSW.People office) last.
+  assert.deepEqual(cols.map((c) => c.slice(0, c.indexOf('"'))), ['Sydney', 'Brisbane', 'Melbourne', 'Unknown']);
+  assert.deepEqual(labelsIn(cols[0]), ['Claude Code', 'Copilot CLI', 'Gemini CLI', 'None']);
+  assert.deepEqual(valuesIn(cols[0]), ['100%', '0%', '0%', '0%']);
+  assert.match(cols[0], /2 answered/);
+  // Eve (Gemini CLI) and Finn (Claude Code) have no office.
+  assert.deepEqual(valuesIn(cols[3]), ['50%', '0%', '50%', '0%']);
+  // The picker keeps the chosen question and lens selected.
+  assert.match(lens, new RegExp(`value="${W3}\\|q2" selected`));
+  assert.match(lens, /value="office" selected/);
+});
+
+test('role lens groups Unknown last', async () => {
+  const { html } = await get(`/insights?qid=q2&week=${W1}&by=role`);
+  const cols = columns(section(html, 'lenses'));
+  assert.deepEqual(cols.map((c) => c.slice(0, c.indexOf('"'))), ['Developers', 'Designers', 'Unknown']);
+  // Dan's role is empty on SSW.People ("Unknown") and Eve has no roster entry: one group.
+  assert.match(cols[2], /2 answered/);
+  assert.deepEqual(valuesIn(cols[2]), ['50%', '0%', '0%', '50%']);
+});
+
+test('lens shows a rating question as a mean and a distribution per group', async () => {
+  const { html } = await get(`/insights?qid=q1&week=${W2}&by=office`);
+  const cols = columns(section(html, 'lenses'));
+  // Sydney: Ava 4, Dan 5 -> 4.5.
+  assert.match(cols[0], /^Sydney/);
+  assert.match(cols[0], /Mean 4\.5/);
+  assert.deepEqual(labelsIn(cols[0]), ['5', '4', '3', '2', '1']);
+});
+
+test('lens defaults to the latest week and ignores a question it cannot find', async () => {
+  const { html } = await get('/insights');
+  assert.match(section(html, 'lenses'), new RegExp(`value="${W3}\\|q2" selected`));
+  const bad = await get('/insights?qid=q9&week=nope&by=%3Cx%3E');
+  assert.equal(bad.status, 200);
+  assert.doesNotMatch(bad.html, /<x>/);
+  assert.match(section(bad.html, 'lenses'), /Pick a question/);
+});
+
+test('lens hidden when no roster', async () => {
+  const db = fixtureDb();
+  db.exec('UPDATE people SET office = NULL, role = NULL, job_title = NULL');
+  const { html } = await get('/insights', db);
+  assert.equal(section(html, 'lenses'), null);
+  assert.doesNotMatch(html, /href="#lenses"/);
+  // Role only: office lens hidden, role lens shown.
+  const roleOnly = fixtureDb();
+  roleOnly.exec('UPDATE people SET office = NULL');
+  const out = await get(`/insights?qid=q2&week=${W3}&by=office`, roleOnly);
+  assert.doesNotMatch(section(out.html, 'lenses'), /value="office"/);
+  assert.match(section(out.html, 'lenses'), /value="role" selected/);
+});
+
+test('topic gaps list tag, people, weeks and up to 5 verbatim examples', async () => {
+  const db = fixtureDb();
+  const ex = (weekId, qid, personKey, text) => ({ weekId, qid, personKey, text });
+  db.prepare('INSERT INTO stats_topic_gaps VALUES (?, ?, ?, ?)').run('Terminals', 6, 3, JSON.stringify([
+    ex(W1, 'qt1', 'pk_ben', 'Words Ben never wrote.'),
+    ex(W1, 'qt1', 'pk_eve', 'I still prefer the IDE <b>chat</b> to a terminal.'),
+    ex(W1, 'qt1', 'pk_ava', 'I run Claude Code for every PR now, and Bicep templates too.'),
+    ex(W2, 'qt1', 'pk_dan', 'We shipped it on a client project; the dashboard alone was worth it.'),
+    ex(W2, 'qt1', 'pk_finn', 'A Bicep deploy story that works with our pipelines.'),
+    ex(W3, 'qt1', 'pk_chloe', 'Switched from Copilot CLI in September and never looked back.'),
+    ex(W3, 'qt1', 'pk_eve', 'Gemini CLI is free and good enough for scripts.'),
+  ]));
+  const { html } = await get('/insights', db);
+  const rows = ranks(section(html, 'gaps'));
+  assert.equal(rows.length, 2);
+  // Most people first.
+  assert.match(rows[0], /Terminals/);
+  assert.match(rows[0], /6 people/);
+  assert.match(rows[0], /3 weeks/);
+  assert.equal(rows[0].split('class="example"').length - 1, 5, 'at most 5 examples');
+  assert.doesNotMatch(rows[0], /Words Ben never wrote/, 'an example that is not the person\'s own answer is dropped');
+  assert.match(rows[0], /I still prefer the IDE &lt;b&gt;chat&lt;\/b&gt; to a terminal\./);
+  assert.doesNotMatch(html, /<b>chat<\/b>/);
+  assert.match(rows[1], /Bicep/);
+  assert.match(rows[1], /2 people/);
+  assert.match(rows[1], /2 weeks/);
+  assert.match(rows[1], /Ava Nguyen/);
+  assert.match(rows[1], /Finn O&#39;Brien/);
+  assert.match(rows[1], /A Bicep deploy story that works with our pipelines\./);
+});
+
+test('copy contains no morale words', async () => {
+  const pages = ['/insights', `/insights?qid=q2&week=${W1}&by=role`, '/compare', '/compare?group=g-aaaaaaaaaaaa', '/rules', '/rules/ai-cli-tools'];
+  for (const path of pages) {
+    const { html } = await get(path);
+    const text = html.replace(/<[^>]*>/g, ' ');
+    assert.doesNotMatch(text, /risk|problem|negative|morale|attrition/i, path);
+  }
+  const { html } = await get('/insights');
+  assert.match(html, /answers differently from most of the team/);
+});
+
+test('insights pages carry no inline style or script, and db null shows no history page', async () => {
+  const { html } = await get(`/insights?qid=q2&week=${W3}&by=office`);
+  assert.doesNotMatch(html, /style=/);
+  assert.doesNotMatch(html, /<script>/);
+  assert.equal([...html.matchAll(/<script\b/g)].length, 1, 'only the shell\'s walrus.js');
+  assert.match(html, /href="\/assets\/insights\.css"/);
+  assert.match((await get('/insights', null)).html, /No history yet/);
+});
+
+test('every analysis route has a matcher', () => {
+  for (const path of ['/compare', '/compare/', '/rules', '/rules/', '/rules/x', '/insights', '/insights/']) {
+    assert.ok(matchRoute(path), path);
+  }
+  assert.equal(matchRoute('/insights/x'), null);
+  assert.equal(matchRoute('/compare/x'), null);
+});

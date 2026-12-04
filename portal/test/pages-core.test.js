@@ -172,19 +172,21 @@ test('person page shows blocker history with who was blocking', async () => {
 
 test('person page shows their top 3 twins and contrarian moments when ranked', async () => {
   const db = fixtureDb();
-  db.exec(`INSERT INTO stats_twins VALUES ('pk_ava','pk_chloe',18,0.5), ('pk_ava','pk_dan',20,0.45);`);
+  db.exec(`INSERT INTO stats_twins VALUES ('pk_ava','pk_chloe',18,0.6), ('pk_ava','pk_dan',20,0.55), ('pk_ava','pk_finn',15,0.52);`);
   const { html } = await get(peopleRoutes, '/people/ava-nguyen', { db });
   assert.match(html, /Answers most like/);
   const ben = html.indexOf('Ben Carter');
   const chloe = html.indexOf('Chloe Patel');
   const dan = html.indexOf('Dan Wright');
   assert.ok(ben > 0 && ben < chloe && chloe < dan, 'ranked by agreement');
-  assert.doesNotMatch(html, /Eve Moreau/, 'only the top 3');
+  assert.doesNotMatch(html, /Finn O&#39;Brien/, 'only the top 3');
+  assert.doesNotMatch(html, /Eve Moreau/, 'under 50% agreement is not a twin');
   assert.match(html, /94% the same over 16 shared questions/);
   assert.match(html, /href="\/people\/ben-carter"/);
   assert.doesNotMatch(html, /answers differently/i, 'no contrarian moments when none were in the minority');
 
   const eve = await get(peopleRoutes, '/people/eve-moreau');
+  assert.doesNotMatch(eve.html, /Answers most like/, 'a 25% match is not a twin');
   assert.match(eve.html, /answers differently from most of the team/i);
   assert.match(eve.html, /5 of 12/);
   assert.match(eve.html, /42%/);

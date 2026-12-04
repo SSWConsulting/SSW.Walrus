@@ -5,6 +5,9 @@ import { segmentMatcher } from './stub.js';
 // their answers, blocker history, opinion twins and the questions where they answered differently
 // from most of the team. Every number here is read from walrus.db (computed in code by the builder).
 
+// Below this agreement a pair answers more differently than alike: not shown as a twin.
+const TWIN_MIN = 0.5;
+
 const STYLES = { styles: ['portal-pages', 'people'], active: 'people', wide: true };
 
 const surveyDay = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? auDate(new Date(`${iso}T12:00:00+10:00`)) : '');
@@ -101,7 +104,7 @@ function twinsSection(twins) {
   const cards = twins.map((t) => `<a class="card twin person-link" href="${personHref(t.name_slug)}">${avatar(t.display_name, t.photo_url, 48)}`
     + `<span class="facts"><strong>${escapeHtml(t.display_name)}</strong>`
     + `<span class="muted small">${percent(t.agreement)}% the same over ${escapeHtml(plural(t.shared, 'shared question', 'shared questions'))}</span></span></a>`).join('');
-  return `<section class="person-section"><h2>Answers most like</h2><p class="lead muted">Opinion twins: who gave the same answers on the structured questions you both answered.</p><div class="grid">${cards}</div></section>`;
+  return `<section class="person-section"><h2>Answers most like</h2><p class="lead muted">Opinion twins: who most often gave the same answers on the structured questions they both answered.</p><div class="grid">${cards}</div></section>`;
 }
 
 function contrarianSection(stats, weeks, questions) {
@@ -137,7 +140,7 @@ function personPage(db, person, user) {
     WHERE b.person_key = ? ORDER BY w.survey_date DESC, w.week_id DESC`).all(key);
   const twins = db.prepare(`SELECT t.shared, t.agreement, p.display_name, p.name_slug, p.photo_url
     FROM stats_twins t JOIN people p ON p.person_key = t.other_key
-    WHERE t.person_key = ? ORDER BY t.agreement DESC, t.shared DESC, p.display_name LIMIT 3`).all(key);
+    WHERE t.person_key = ? AND t.agreement >= ? ORDER BY t.agreement DESC, t.shared DESC, p.display_name LIMIT 3`).all(key, TWIN_MIN);
   const contrarian = db.prepare('SELECT answered, minority, score, examples_json FROM stats_contrarian WHERE person_key = ?').get(key);
   const weeks = new Map(db.prepare('SELECT week_id, topic, survey_date, dashboard_slug FROM weeks').all().map((w) => [w.week_id, w]));
   const questions = new Map(db.prepare('SELECT week_id, qid, number, type, summary, text FROM questions').all().map((q) => [`${q.week_id}/${q.qid}`, q]));

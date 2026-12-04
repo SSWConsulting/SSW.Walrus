@@ -92,3 +92,81 @@ test('compare escapes the group id it echoes and shows no history page when db i
   const none = await get('/compare', null);
   assert.match(none.html, /No history yet/);
 });
+
+// ---------- Rules ----------
+
+// The fixture has no rule comments, so these tests add some.
+function rulesDb() {
+  const db = fixtureDb();
+  db.exec(`
+    INSERT INTO questions VALUES
+     ('2026-11-27-ctf-ai-cli-tools', 'qt2', 4, 'free-text', 'rule', 'What would you change in the rule?', 'Rule changes', '[]', 'https://www.ssw.com.au/rules/ai-cli-tools'),
+     ('2026-05-02-ctf-ai-cli-tools', 'qt2', 4, 'free-text', 'topic', 'Anything to add to https://www.ssw.com.au/rules/ai-cli-tools ?', NULL, '[]', NULL),
+     ('2026-08-14-ctf-dotnet-aspire', 'qt2', 4, 'free-text', 'rule', 'What would you change in the Aspire rule?', NULL, '[]', 'https://www.ssw.com.au/rules/dotnet-aspire');
+    INSERT INTO answers VALUES
+     ('2026-11-27-ctf-ai-cli-tools', 'qt2', 'pk_eve', NULL, '<b>Add</b> a section on Gemini CLI', NULL),
+     ('2026-11-27-ctf-ai-cli-tools', 'qt2', 'pk_finn', NULL, 'Show the cost of each tool.', NULL),
+     ('2026-11-27-ctf-ai-cli-tools', 'qt2', 'pk_ben', NULL, 'N/A', NULL),
+     ('2026-05-02-ctf-ai-cli-tools', 'qt2', 'pk_ben', NULL, 'Link the video from the rule.', NULL),
+     ('2026-08-14-ctf-dotnet-aspire', 'qt2', 'pk_dan', NULL, 'Mention the dashboard first.', NULL);`);
+  return db;
+}
+
+test('rules index lists every rule with weeks rated and latest mean', async () => {
+  const { status, html } = await get('/rules');
+  assert.equal(status, 200);
+  assert.match(html, /aria-current="page">Rules/);
+  const cards = html.split('<a class="card rule-card"').slice(1);
+  assert.equal(cards.length, 2);
+  // Most recently rated first.
+  assert.match(cards[0], /href="\/rules\/ai-cli-tools"/);
+  assert.match(cards[0], /Do you use AI CLI tools\?/);
+  assert.match(cards[0], /Rated in 2 weeks/);
+  assert.match(cards[0], /Latest mean 4\.3/);
+  assert.match(cards[0], /27\/11\/2026/);
+  assert.match(cards[1], /href="\/rules\/dotnet-aspire"/);
+  assert.match(cards[1], /Rated in 1 week\b/);
+  // 4,4,3,5,2,4 -> 22/6 = 3.7
+  assert.match(cards[1], /Latest mean 3\.7/);
+});
+
+test('rule page shows each week\'s rating distribution and that week\'s comments', async () => {
+  const { status, html } = await get('/rules/ai-cli-tools', rulesDb());
+  assert.equal(status, 200);
+  assert.match(html, /<h1>Do you use AI CLI tools\?<\/h1>/);
+  assert.match(html, /href="https:\/\/www\.ssw\.com\.au\/rules\/ai-cli-tools"/);
+  const [nov, may, extra] = columns(html);
+  assert.equal(extra, undefined, 'one section per rated week');
+  // Newest week first.
+  assert.match(nov, /27\/11\/2026/);
+  assert.match(nov, /Mean 4\.3/);
+  assert.deepEqual(valuesIn(nov), ['50%', '33%', '17%', '0%', '0%']);
+  assert.match(may, /02\/05\/2026/);
+  assert.match(may, /Mean 3\.6/);
+  // Comments: a free-text question about the rule, verbatim and escaped, with names.
+  assert.match(nov, /&lt;b&gt;Add&lt;\/b&gt; a section on Gemini CLI/);
+  assert.doesNotMatch(html, /<b>Add<\/b>/);
+  assert.match(nov, /Eve Moreau/);
+  assert.match(nov, /Finn O&#39;Brien/);
+  assert.match(nov, /href="\/people\/finn-obrien"/);
+  assert.doesNotMatch(nov, />N\/A</, 'filler answers are left out');
+  // ...or a free-text question whose text links the rule.
+  assert.match(may, /Link the video from the rule\./);
+  // Topic answers and other rules' comments stay off this page.
+  assert.doesNotMatch(html, /I run Claude Code for every PR/);
+  assert.doesNotMatch(html, /Mention the dashboard first/);
+  assert.doesNotMatch(html, /style=/);
+});
+
+test('rule page with no comments says so, and the rule slug is the last path segment', async () => {
+  const { status, html } = await get('/rules/dotnet-aspire');
+  assert.equal(status, 200);
+  assert.match(html, /No comments on the rule that week\./);
+  assert.match(html, /6 answered/);
+});
+
+test('unknown rule 404 and db null shows no history page', async () => {
+  assert.equal((await get('/rules/not-a-rule')).status, 404);
+  assert.match((await get('/rules', null)).html, /No history yet/);
+  assert.match((await get('/rules/ai-cli-tools', null)).html, /No history yet/);
+});

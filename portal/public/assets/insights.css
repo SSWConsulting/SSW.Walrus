@@ -16,3 +16,17 @@
 .qtext .qnum { margin-right: 4px; }
 .card p.small { margin: 0 0 8px; }
 .card .tag { margin: 0 4px 4px 0; }
+
+/* Rules */
+.rule-card h2 { font-size: 18px; }
+.rule-mean { margin: 4px 0 0; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rule-mean .muted { font-size: 14px; font-weight: 500; }
+.rule-week h2 { font-size: 18px; }
+.rule-week h2 a, .person { color: var(--charcoal); text-decoration: none; }
+.rule-week h2 a:hover, .person:hover { color: var(--primary); }
+.rule-week h3 { font-size: 14px; margin: 0 0 8px; }
+.rule-week-body { display: grid; gap: 24px; grid-template-columns: 1fr; }
+@media (min-width: 860px) { .rule-week-body { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
+.comments { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.comments blockquote.quote { margin-top: 6px; overflow-wrap: anywhere; }
+.person { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }

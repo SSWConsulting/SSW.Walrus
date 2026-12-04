@@ -1,8 +1,109 @@
-import { notBuiltYet, segmentMatcher } from './stub.js';
+import { avatar, escapeHtml, noHistoryPage } from '../views.js';
+import { segmentMatcher } from './stub.js';
+import { answersOf, barList, dmy, notFound, page, ratingDistribution } from './compare.js';
 
-// /rules, /rules/{ruleSlug} — Rule feedback.
+// /rules              every SSW rule the team has rated, with how many weeks and the latest mean
+// /rules/{ruleSlug}   one rule: each week's rating distribution and that week's comments on it
+// The rule slug is the last path segment of the rule URL (…/rules/ai-cli-tools -> ai-cli-tools).
+// Comments are free-text answers in that week whose question is about the rule, or links the rule.
+
+export function ruleSlug(url) {
+  let path = String(url ?? '');
+  try { path = new URL(path).pathname; } catch { /* not a full URL: use it as a path */ }
+  const parts = path.split(/[?#]/)[0].split('/').filter(Boolean);
+  return (parts[parts.length - 1] || '').toLowerCase();
+}
+
+// Answers that say nothing ("N/A", "none", "-") are not comments.
+const FILLER = /^(n\/?a|na|none|no|nil|nothing|nope|-+|\.+)$/i;
+
+const httpUrl = (url) => /^https?:\/\//i.test(String(url ?? ''));
+
+// Every rating question about a rule, newest week first, grouped by rule slug.
+function ratedRules(db) {
+  const rows = db.prepare(`
+    SELECT q.week_id, q.qid, q.number, q.text, COALESCE(q.rule_url, w.rule_url) AS rule_url,
+           w.rule_url AS week_rule_url, w.rule_title, w.survey_date, w.topic, w.dashboard_slug
+    FROM questions q JOIN weeks w ON w.week_id = q.week_id
+    WHERE q.about = 'rule' AND q.type = 'rating' AND COALESCE(q.rule_url, w.rule_url) IS NOT NULL
+    ORDER BY w.survey_date DESC, q.week_id, q.number`).all();
+  const rules = new Map();
+  for (const row of rows) {
+    const slug = ruleSlug(row.rule_url);
+    if (!slug) continue;
+    if (!rules.has(slug)) rules.set(slug, { slug, url: row.rule_url, title: null, ratings: [] });
+    const rule = rules.get(slug);
+    // The week's own rule title, when that week was about this rule (newest first wins).
+    if (!rule.title && row.rule_title && ruleSlug(row.week_rule_url) === slug) rule.title = row.rule_title;
+    rule.ratings.push(row);
+  }
+  for (const rule of rules.values()) rule.title ||= rule.slug;
+  return [...rules.values()];
+}
+
+function indexPage(db, user) {
+  const rules = ratedRules(db);
+  const cards = rules.map((rule) => {
+    const latest = rule.ratings[0];
+    const weeks = new Set(rule.ratings.map((r) => r.week_id)).size;
+    const d = ratingDistribution(answersOf(db, latest.week_id, latest.qid));
+    return `<a class="card rule-card" href="/rules/${encodeURIComponent(rule.slug)}">
+<h2>${escapeHtml(rule.title)}</h2>
+<p class="muted small">Rated in ${weeks} ${weeks === 1 ? 'week' : 'weeks'} · latest ${dmy(latest.survey_date)}</p>
+<p class="rule-mean">${d.mean ? `Latest mean ${d.mean}<span class="muted"> / 5</span>` : '<span class="muted">No ratings</span>'}</p></a>`;
+  }).join('');
+  const body = `<h1>Rules</h1>
+<p class="lead">Every SSW rule the team has rated in a Chewing the Fat survey, most recently rated first.</p>
+${rules.length ? `<div class="grid">${cards}</div>` : '<p class="card muted">No rule has been rated yet.</p>'}`;
+  return page('Rules', body, user, 'rules');
+}
+
+function commentsFor(db, weekId, url) {
+  return db.prepare(`
+    SELECT a.value_text, q.number, p.display_name, p.name_slug, p.photo_url
+    FROM answers a
+    JOIN questions q ON q.week_id = a.week_id AND q.qid = a.qid
+    JOIN people p ON p.person_key = a.person_key
+    WHERE a.week_id = ? AND q.type = 'free-text' AND (q.about = 'rule' OR instr(q.text, ?) > 0)
+      AND a.value_text IS NOT NULL AND trim(a.value_text) <> ''
+    ORDER BY q.number, p.display_name`).all(weekId, url)
+    .filter((c) => !FILLER.test(c.value_text.trim()));
+}
+
+function rulePage(db, user, slug) {
+  const rule = ratedRules(db).find((r) => r.slug === String(slug).toLowerCase());
+  if (!rule) return notFound('Rule not found', 'No rated rule matches that address.', user, 'rules');
+
+  const sections = rule.ratings.map((r) => {
+    const d = ratingDistribution(answersOf(db, r.week_id, r.qid));
+    const comments = commentsFor(db, r.week_id, rule.url);
+    const topic = r.dashboard_slug ? `<a href="/${encodeURIComponent(r.dashboard_slug)}/">${escapeHtml(r.topic)}</a>` : escapeHtml(r.topic);
+    const list = comments.length
+      ? `<ul class="comments">${comments.map((c) => `<li><a class="person" href="/people/${encodeURIComponent(c.name_slug)}">${avatar(c.display_name, c.photo_url, 24)}<span>${escapeHtml(c.display_name)}</span></a> <span class="qnum">Q${c.number}</span><blockquote class="quote">${escapeHtml(c.value_text)}</blockquote></li>`).join('')}</ul>`
+      : '<p class="muted small">No comments on the rule that week.</p>';
+    return `<section class="card rule-week" data-col="${escapeHtml(r.week_id)}">
+<p class="muted small">${dmy(r.survey_date)}</p>
+<h2>${topic}</h2>
+<div class="rule-week-body">
+<div><p class="muted small"><span class="qnum">Q${r.number}</span> ${d.base} answered${d.mean ? ` · Mean ${d.mean}` : ''}</p>${barList(d.rows)}</div>
+<div><h3>Comments</h3>${list}</div>
+</div>
+</section>`;
+  }).join('');
+
+  const link = httpUrl(rule.url) ? `<a href="${escapeHtml(rule.url)}" rel="noopener">Read the rule</a>` : '';
+  const body = `<nav class="subnav"><a href="/rules">All rules</a></nav>
+<h1>${escapeHtml(rule.title)}</h1>
+<p class="lead">Every week the team rated this rule, newest first. Scores are out of 5. ${link}</p>
+<div class="stack">${sections}</div>`;
+  return page(`Rule · ${rule.title}`, body, user, 'rules');
+}
+
 export const routes = [{
   name: 'rules',
   match: segmentMatcher('rules', 'ruleSlug'),
-  handle: notBuiltYet('Rule feedback'),
+  async handle({ user, db, params }) {
+    if (!db) return { status: 200, html: noHistoryPage(user) };
+    return params.ruleSlug ? rulePage(db, user, params.ruleSlug) : indexPage(db, user);
+  },
 }];

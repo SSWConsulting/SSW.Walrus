@@ -28,13 +28,13 @@ export function shell(title, body, user, { styles = [], active = '', wide = fals
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} · SSW Walrus</title>
+<title>${escapeHtml(title)} · SSW.Walrus</title>
 <link rel="icon" type="image/svg+xml" href="/walrus-logo.svg">
 <link rel="stylesheet" href="/portal.css">
 ${styles.map((name) => `<link rel="stylesheet" href="/assets/${escapeHtml(name)}.css">`).join('\n')}
 </head>
 <body>
-<header class="topbar"><a href="/" class="brand"><img class="brand-ssw" src="/ssw-logo.png" alt="SSW"><span class="brand-divider" aria-hidden="true"></span><span class="walrus-mark" aria-hidden="true">${WALRUS_SVG}</span><span class="brand-text"><span class="brand-name">Walrus</span><span class="brand-sub">Survey Intelligence</span></span></a>${nav}${account}</header>
+<header class="topbar"><a href="/" class="brand"><img class="brand-ssw" src="/ssw-logo.png" alt="SSW"><span class="brand-divider" aria-hidden="true"></span><span class="walrus-mark" aria-hidden="true">${WALRUS_SVG}</span><span class="brand-text"><span class="brand-name">SSW.Walrus</span><span class="brand-sub">Survey Intelligence</span></span></a>${nav}${account}</header>
 <main${wide ? ' class="wide"' : ''}>${body}</main>
 <script src="/walrus.js" defer></script>
 </body>

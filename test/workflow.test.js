@@ -53,8 +53,10 @@ test('test_week_run_takes_a_date_and_runs_one_at_a_time', () => {
   assert.equal(trigger.operationOptions, 'EnableSchemaValidation');
   assert.deepEqual(trigger.inputs.schema.required, ['date']);
   assert.equal(trigger.inputs.schema.properties.email.type, 'boolean');
-  assert.ok(new RegExp(trigger.inputs.schema.properties.date.pattern).test('2026-11-28'));
-  assert.ok(!new RegExp(trigger.inputs.schema.properties.date.pattern).test('28/11/2026'));
+  // Logic Apps refuses 'pattern' in a Request trigger schema when schema validation is on,
+  // so the date format is checked by the caller (rerun-survey-weeks.yml), not here.
+  assert.equal(trigger.inputs.schema.properties.date.type, 'string');
+  assert.ok(!JSON.stringify(trigger.inputs.schema).includes('"pattern'));
   // Back-filled weeks queue behind each other instead of starting the job in parallel.
   assert.equal(trigger.runtimeConfiguration.concurrency.runs, 1);
   assert.ok(trigger.runtimeConfiguration.concurrency.maximumWaitingRuns >= 10);

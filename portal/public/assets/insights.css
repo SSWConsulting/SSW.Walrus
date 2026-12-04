@@ -11,8 +11,9 @@
 .compare-col h2 { font-size: 18px; }
 .compare-col h2 a { color: var(--charcoal); text-decoration: none; }
 .compare-col h2 a:hover { color: var(--primary); }
-.compare-col .bar { grid-template-columns: minmax(0, 40%) 1fr 44px; }
+.compare-grid .bar, .rule-week .bar { grid-template-columns: minmax(0, 40%) 1fr 44px; }
 .qtext { margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
+.qtext a, .examples a { color: inherit; }
 .qtext .qnum { margin-right: 4px; }
 .card p.small { margin: 0 0 8px; }
 .card .tag { margin: 0 4px 4px 0; }
@@ -44,7 +45,7 @@
 .examples { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; font-size: 14px; }
 .examples .example { line-height: 1.5; overflow-wrap: anywhere; }
 .examples blockquote.quote { margin-top: 6px; }
-.examples a { color: inherit; }
+.example-ref { margin-top: 2px; }
 .examples a.person { color: var(--charcoal); }
 .gap-tag { font-size: 14px; padding: 4px 12px; background: #fef2f2; color: #991b1b; }
 .lens-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 16px; padding: 16px; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
@@ -59,4 +60,6 @@
   .rank::before { left: 8px; }
   .lens-form label:first-child { flex-basis: 100%; }
   .lens-form select { width: 100%; }
+  /* Keep each option on one line in the side-by-side cards: label, bar, value. */
+  .compare-grid .bar .bar-label, .rule-week .bar .bar-label { grid-column: auto; }
 }

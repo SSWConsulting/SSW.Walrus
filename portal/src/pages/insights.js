@@ -162,7 +162,7 @@ ${barList(d.rows)}
 ${cols ? `<div class="compare-grid cols-${Math.min(ordered.length, 4)}">${cols}</div>` : emptyNote('Nobody answered this question.')}`;
   }
   return sectionHtml('lenses', 'Office & role',
-    `Any question's answers split by office or by role, from SSW.People. People SSW.People has no ${available.join(' or ')} for are under ${UNKNOWN}.`,
+    `Any question's answers split by office or by role, from SSW.People. Anyone without ${available.length > 1 ? 'an office or role' : `a${available[0] === 'office' ? 'n' : ''} ${available[0]}`} on SSW.People is under ${UNKNOWN}.`,
     `${form}${result}`);
 }
 
@@ -178,7 +178,7 @@ function topicGaps(db, people, questions) {
       return Boolean(stored && stored.value_text === e.text);
     }).slice(0, MAX_EXAMPLES).map((e) => {
       const q = questions.get(`${e.weekId}/${e.qid}`);
-      return `<li class="example">${personLink(people.get(e.personKey), 24)} <span class="muted small">${questionRef(q)}</span><blockquote class="quote">${escapeHtml(e.text)}</blockquote></li>`;
+      return `<li class="example">${personLink(people.get(e.personKey), 24)}<div class="example-ref small">${questionRef(q)}</div><blockquote class="quote">${escapeHtml(e.text)}</blockquote></li>`;
     }).join('');
     return `<li class="rank"><div class="rank-head"><span class="tag gap-tag">${escapeHtml(r.tag)}</span><span class="muted small">${r.people} ${r.people === 1 ? 'person' : 'people'} · ${r.weeks} ${r.weeks === 1 ? 'week' : 'weeks'}</span></div>
 ${examples ? `<ul class="examples">${examples}</ul>` : ''}</li>`;

@@ -139,8 +139,9 @@ def test_rule_ratings_group_by_rule_url_without_ai():
                             {"weekId": "2026-06-05-ctf-b", "qid": "q3"}]
 
 
-def _same(*keys):
-    return {k: {"same": True, "reason": "same question", "gate": "pass"} for k in keys}
+def _same(*qpairs, same=True):
+    return {candidates.pair_key(a, b): {"same": same, "reason": "same question", "gate": "pass",
+                                        "fp": gate.fingerprint(a, b)} for a, b in qpairs}
 
 
 def test_groups_are_transitive_and_exclusive():
@@ -149,19 +150,19 @@ def test_groups_are_transitive_and_exclusive():
     B = q("2026-02-06-b", "q2", "single-select", "t", opts)
     C = q("2026-03-06-c", "q1", "single-select", "t", opts)
     k = candidates.pair_key
-    groups = gate.build_groups([A, B, C], decisions=_same(k(A, B), k(B, C)))
+    groups = gate.build_groups([A, B, C], decisions=_same((A, B), (B, C)))
     assert len(groups) == 1, groups
     (g,) = groups.values()
     assert g["basis"] == "ai+options"
     members = [(m["weekId"], m["qid"]) for m in g["members"]]
     assert members == [("2026-01-02-a", "q1"), ("2026-02-06-b", "q2"), ("2026-03-06-c", "q1")], members
     # stable id: same input -> same id
-    assert gate.build_groups([A, B, C], decisions=_same(k(A, B), k(B, C))).keys() == groups.keys()
+    assert gate.build_groups([A, B, C], decisions=_same((A, B), (B, C))).keys() == groups.keys()
 
     # A second question of week A that the AI also calls "same" as C: a question
     # is never in two groups, and a group never holds two questions of one week.
     A2 = q("2026-01-02-a", "q4", "single-select", "t", opts)
-    groups = gate.build_groups([A, B, C, A2], decisions=_same(k(A, B), k(B, C), k(C, A2)))
+    groups = gate.build_groups([A, B, C, A2], decisions=_same((A, B), (B, C), (C, A2)))
     seen = [(m["weekId"], m["qid"]) for gg in groups.values() for m in gg["members"]]
     assert len(seen) == len(set(seen)), groups
     for gg in groups.values():
@@ -176,7 +177,7 @@ def test_transitive_chain_never_joins_questions_that_fail_the_gate():
     B = q("2026-02-06-b", "q1", "single-select", "t", ["w", "x", "y", "v"])
     C = q("2026-03-06-c", "q1", "single-select", "t", ["w", "x", "u", "v"])
     k = candidates.pair_key
-    groups = gate.build_groups([A, B, C], decisions=_same(k(A, B), k(B, C)))
+    groups = gate.build_groups([A, B, C], decisions=_same((A, B), (B, C)))
     assert len(groups) == 1
     (g,) = groups.values()
     assert len(g["members"]) == 2, g
@@ -185,7 +186,7 @@ def test_transitive_chain_never_joins_questions_that_fail_the_gate():
 def test_ai_same_but_gate_fail_is_not_grouped():
     A = q("2026-01-02-a", "q1", "single-select", "t", ["w", "x"])
     B = q("2026-02-06-b", "q1", "single-select", "t", ["y", "z"])
-    assert gate.build_groups([A, B], decisions=_same(candidates.pair_key(A, B))) == {}
+    assert gate.build_groups([A, B], decisions=_same((A, B))) == {}
 
 
 # ---------------------------------------------------------------- Task 3.2
@@ -226,14 +227,16 @@ def _all_same(prompt, same=True):
 
 def test_only_uncached_pairs_sent():
     pairs = _pairs(3)
-    decisions = {pairs[0]["key"]: {"same": True, "reason": "cached", "gate": "pass"}}
+    decisions = {pairs[0]["key"]: {"same": True, "reason": "cached", "gate": "pass",
+                                   "fp": gate.fingerprint(pairs[0]["a"], pairs[0]["b"])}}
     runner = FakeRunner(_all_same)
     ai = claude.Claude(runner=runner)
     gate.judge_pairs(pairs, decisions, ai)
     assert len(runner.prompts) == 1
     assert _keys_in(runner.prompts[0]) == {pairs[1]["key"], pairs[2]["key"]}
     assert decisions[pairs[0]["key"]]["reason"] == "cached"
-    assert decisions[pairs[1]["key"]] == {"same": True, "reason": "r", "gate": "pass"}
+    assert decisions[pairs[1]["key"]] == {"same": True, "reason": "r", "gate": "pass",
+                                          "fp": gate.fingerprint(pairs[1]["a"], pairs[1]["b"])}
     # a second run sends nothing
     gate.judge_pairs(pairs, decisions, ai)
     assert len(runner.prompts) == 1
@@ -392,7 +395,8 @@ def test_tags_only_for_free_text_answers():
 
 
 def test_existing_tags_not_resent():
-    doc = {"version": 1, "answers": {f"{W}/qt1/k-alex": ["Aspire"]}, "weekTopics": {}}
+    doc = {"version": 1, "answers": {f"{W}/qt1/k-alex": ["Aspire"]}, "weekTopics": {},
+           "textHashes": {f"{W}/qt1/k-alex": tags.text_hash("Scaffolding Aspire apps and Bicep files")}}
     runner = FakeRunner(_tag_reply({"pull requests": ["Code Review"]}))
     tags.tag_week(W, tag_week_doc(), doc, claude.Claude(runner=runner))
     sent = json.loads(runner.prompts[0][runner.prompts[0].index("ITEMS:") + 6:])
@@ -478,6 +482,7 @@ def test_cli_run_writes_contract_files_and_caches():
         assert all(re.fullmatch(r"[^/]+/qt1/[^/]+", k) for k in tagdoc["answers"])
         assert set(tagdoc["weekTopics"]) == {w1, w2}
         assert len(runner.prompts) == 3, len(runner.prompts)
+        assert w2 in runner.prompts[1] or "revisited" in runner.prompts[1], "newest week first"
         assert summary["aiCalls"] == 3
         # second run: everything cached -> no AI call, same files
         before = (open(os.path.join(d, "derived", "question-groups.json")).read(),
@@ -531,6 +536,149 @@ def test_claude_runs_outside_the_repo():
     # not load it, so the CLI runs from a neutral folder.
     out = claude.subprocess_runner(["pwd"], "")
     assert not os.path.realpath(out.strip()).startswith(os.path.realpath(os.path.dirname(HERE))), out
+
+
+# ---------------------------------------------------------------- final-review fixes
+
+AI_Q = "How confident are you using AI CLI tools at work?"
+
+
+def test_ai_different_blocks_a_chain():
+    # Ratings: the code gate only checks the type, so the AI's explicit "different"
+    # for A|C must stop A~B~C from becoming one comparison.
+    A = q("2026-01-02-a", "q1", "rating", AI_Q)
+    B = q("2026-02-06-b", "q1", "rating", AI_Q)
+    C = q("2026-03-06-c", "q1", "rating", AI_Q)
+    decisions = {**_same((A, B), (B, C)), **_same((A, C), same=False)}
+    groups = gate.build_groups([A, B, C], decisions)
+    for g in groups.values():
+        refs = {(m["weekId"], m["qid"]) for m in g["members"]}
+        assert not {("2026-01-02-a", "q1"), ("2026-03-06-c", "q1")} <= refs, groups
+
+
+def test_stale_decision_is_ignored_and_resent():
+    # A week re-run moved its qids: q2 is now a different question. The old "same"
+    # must not group it, and the pair is asked again.
+    A = q("2026-01-02-a", "q2", "rating", AI_Q)
+    B_old = q("2026-02-06-b", "q2", "rating", AI_Q)
+    B_new = q("2026-02-06-b", "q2", "rating", "How confident are you using AI to write Bicep at work?")
+    decisions = _same((A, B_old))
+    assert gate.build_groups([A, B_new], decisions) == {}
+    runner = FakeRunner(lambda p: [{"pair": candidates.pair_key(A, B_new), "same": False, "reason": "r"}])
+    gate.judge_pairs([{"key": candidates.pair_key(A, B_new), "a": A, "b": B_new, "why": "text"}],
+                     decisions, claude.Claude(runner=runner))
+    assert len(runner.prompts) == 1
+    assert decisions[candidates.pair_key(A, B_new)]["same"] is False
+
+
+def test_changed_answer_is_retagged_and_removed_answer_pruned():
+    doc = {"version": 1, "answers": {}, "weekTopics": {}}
+    runner = FakeRunner(_tag_reply({"Aspire": ["Aspire"], "pull requests": ["Code Review"],
+                                    "Terraform": ["Terraform"]}))
+    tags.tag_week(W, tag_week_doc(), doc, claude.Claude(runner=runner))
+    rerun = tag_week_doc()
+    alex = rerun["people"]["respondents"][0]["answers"][2]
+    alex["text"] = "Now mostly Terraform plans"
+    rerun["people"]["respondents"][2]["answers"] = []           # Casey's answer is gone
+    tags.tag_week(W, rerun, doc, claude.Claude(runner=runner))
+    assert doc["answers"] == {f"{W}/qt1/k-alex": ["Terraform"]}, doc["answers"]
+    assert set(doc["textHashes"]) == {f"{W}/qt1/k-alex"}
+
+
+def test_ai_prompt_carries_week_context():
+    cons = week([ctxq("q1", "single-select", "How often do you use it?", ["Daily", "Weekly"])], rule_url=RULE)
+    cons["metadata"] = {"topic": "AI CLI tools"}
+    cons["context"]["idea"] = "Which terminal AI tools the team uses."
+    (a,) = candidates.week_questions("2026-01-02-a", cons)
+    b = dict(a, weekId="2026-02-06-b", weekTopic="Bicep", weekRule=None, weekIdea=None)
+    prompt = gate.pair_prompt([{"key": candidates.pair_key(a, b), "a": a, "b": b, "why": "text"}])
+    assert "AI CLI tools" in prompt and "Do you use AI CLI tools?" in prompt and "Bicep" in prompt, prompt
+    assert "Which terminal AI tools" in prompt
+
+
+def test_task_and_video_choice_questions_are_never_candidates():
+    qs = [ctxq("q1", "single-select", "Did you do this week's task?", ["Yes", "No", "Partly"]),
+          ctxq("q2", "single-select", "Did you watch the whole video?", ["Yes", "No"])]
+    w1 = candidates.week_questions("2026-01-02-a", week(qs))
+    w2 = candidates.week_questions("2026-02-06-b", week(qs))
+    assert candidates.candidate_pairs(w1 + w2) == []
+
+
+def test_only_read_the_rule_ratings_group_by_rule_url():
+    w1 = candidates.week_questions("2026-01-02-a", week([
+        ctxq("q1", "rating", "Read the rule and rate it"),
+        ctxq("q2", "rating", "Watch this video about " + RULE)], rule_url=RULE))
+    w2 = candidates.week_questions("2026-02-06-b", week([
+        ctxq("q1", "rating", "How often does your team break this rule?"),
+        ctxq("q2", "rating", "Watch this video about " + RULE)], rule_url=RULE))
+    assert [p for p in candidates.candidate_pairs(w1 + w2) if p["why"] == "rule-url"] == []
+    assert w1[1]["content"] == "video"
+    # same `about` as the warehouse: a rule-mentioning rating is still about the rule
+    assert w2[0]["content"] == "rule"
+    # trailing punctuation is not part of the URL
+    w3 = candidates.week_questions("2026-03-06-c", week([
+        ctxq("q1", "rating", "Read the rule " + RULE + ". Rate it out of 5")]))
+    assert w3[0]["ruleUrl"] == RULE
+    assert [p["why"] for p in candidates.candidate_pairs(w1 + w3)] == ["rule-url"]
+
+
+def test_rating_scales_must_match():
+    def rated(week_id, values):
+        cons = week([ctxq("q1", "rating", AI_Q)])
+        cons["people"] = {"respondents": [{"personKey": f"k{i}", "answers": [{"qid": "q1", "value": v}]}
+                                          for i, v in enumerate(values)]}
+        return candidates.week_questions(week_id, cons)[0]
+    five, ten, five_b = rated("2026-01-02-a", [3, 5, 4]), rated("2026-02-06-b", [7, 9, 2]), rated("2026-03-06-c", [1, 2])
+    assert five["scale"] == 5 and ten["scale"] == 10
+    assert gate.gate(five, ten) == "fail:scale"
+    assert gate.gate(five, five_b) == "pass"
+
+
+def test_timeout_skips_one_call_not_the_run():
+    calls = []
+
+    def runner(args, prompt):
+        calls.append(prompt)
+        if len(calls) == 1:
+            raise claude.AITimeout("timed out")
+        return FakeRunner(_all_same)(args, prompt)
+    pairs = _pairs(85)
+    decisions = {}
+    ai = claude.Claude(runner=runner)
+    gate.judge_pairs(pairs, decisions, ai)
+    assert len(calls) == 3 and len(decisions) == 45 and ai.available
+
+    def always_slow(args, prompt):
+        calls.append(prompt)
+        raise claude.AITimeout("timed out")
+    calls.clear()
+    ai = claude.Claude(runner=always_slow)
+    gate.judge_pairs(_pairs(200), {}, ai)
+    assert len(calls) == claude.MAX_TIMEOUTS and not ai.available
+
+
+def test_unrunnable_claude_is_not_a_crash():
+    d = tempfile.mkdtemp()
+    try:
+        fake = os.path.join(d, "claude")
+        open(fake, "w").write("not a program")        # exists, not executable
+        ai = claude.Claude(runner=claude.subprocess_runner, command=fake)
+        assert ai.ask("✨ hi") is None and not ai.available
+    finally:
+        shutil.rmtree(d)
+
+
+def test_big_week_is_tagged_in_chunks():
+    cons = tag_week_doc()
+    cons["people"]["respondents"] = [
+        {"personKey": f"k{i}", "answers": [{"qid": "qt1", "text": f"Answer number {i} about Aspire"}]}
+        for i in range(130)]
+    doc = {"version": 1, "answers": {}, "weekTopics": {}}
+    runner = FakeRunner(_tag_reply({"Aspire": ["Aspire"]}))
+    tags.tag_week(W, cons, doc, claude.Claude(runner=runner))
+    sizes = [len(json.loads(p[p.index("ITEMS:") + 6:])) for p in runner.prompts]
+    assert sizes == [60, 60, 10], sizes
+    assert len(doc["answers"]) == 130
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]

@@ -16,9 +16,12 @@ TEXT_OVERLAP = 0.4   # token Jaccard on normalised question text
 _URL_RE = re.compile(r"https?://\S+", re.I)
 _RULE_URL_RE = re.compile(r"https?://(?:www\.)?ssw\.com\.au/rules/[^\s)\"'<>?#]+", re.I)
 _TOKEN_RE = re.compile(r"[a-z0-9#+]+")
+# The rule + video content ratings, exactly as build-dashboard.py (_CONTENT_RATING_RE)
+# and the warehouse's classify_about spot them, so `about` and the group basis agree.
+CONTENT_RATING_RE = re.compile(r"^\W*(\(optional\)\s*)?(read the rule|watch this video)|\bvideo\b", re.I)
 _VIDEO_RE = re.compile(r"\bvideo\b", re.I)
 _TASK_RE = re.compile(r"\btask\b", re.I)
-_RULE_RE = re.compile(r"\brules?\b", re.I)
+_RULE_WORD_RE = re.compile(r"\brule\b", re.I)
 
 _STOPWORDS = set("""
 a about after all also am an and any are as at be been before being but by can could
@@ -49,37 +52,62 @@ def jaccard(a, b):
 
 
 def _content(type_, text, week_rule_url):
-    """What a rating rates: the rule, the video, the task, or the topic itself.
-    Returns (content, ruleUrl)."""
+    """What a question is about: "rule", "video", "task" or "topic" — for ratings
+    the same answer the warehouse's classify_about gives. A choice question about
+    this week's video or task is about that week's content too.
+    Returns (content, ruleUrl, ruleRating); ruleRating is the plain "read the
+    rule and rate it" question, the only one grouped on the rule URL alone."""
     if type_ != "rating":
-        return "topic", None
+        if _VIDEO_RE.search(text):
+            return "video", None, False
+        if _TASK_RE.search(text):
+            return "task", None, False
+        return "topic", None, False
     m = _RULE_URL_RE.search(text)
-    if m:
-        return "rule", normalise_rule_url(m.group(0))
-    if _VIDEO_RE.search(text):
-        return "video", None
+    url = normalise_rule_url(m.group(0).rstrip(".,;:!")) if m else None
+    if CONTENT_RATING_RE.search(text):
+        if _VIDEO_RE.search(text):
+            return "video", None, False
+        return "rule", url or normalise_rule_url(week_rule_url), True
+    if m or _RULE_WORD_RE.search(text):
+        return "rule", url or normalise_rule_url(week_rule_url), False
     if _TASK_RE.search(text):
-        return "task", None
-    if _RULE_RE.search(text):
-        return "rule", normalise_rule_url(week_rule_url)
-    return "topic", None
+        return "task", None, False
+    return "topic", None, False
+
+
+def _scales(consolidated):
+    """{qid: 5 | 10} — a rating's scale, from the highest value anyone gave."""
+    top = {}
+    for r in ((consolidated or {}).get("people") or {}).get("respondents") or []:
+        for a in (r.get("answers") if isinstance(r, dict) else None) or []:
+            v = a.get("value") if isinstance(a, dict) else None
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                top[a.get("qid")] = max(top.get(a.get("qid"), v), v)
+    return {qid: (10 if v > 5 else 5) for qid, v in top.items()}
 
 
 def week_questions(week_id, consolidated):
     """The week's topic questions in the shape the enrichment works on."""
-    ctx = (consolidated or {}).get("context") or {}
+    cons = consolidated or {}
+    ctx = cons.get("context") or {}
     rule = ctx.get("rule") if isinstance(ctx.get("rule"), dict) else {}
+    meta = cons.get("metadata") if isinstance(cons.get("metadata"), dict) else {}
+    scales = _scales(cons)
     out = []
     for cq in ctx.get("questions") or []:
         if not isinstance(cq, dict) or not cq.get("qid"):
             continue
         type_ = str(cq.get("type") or "free-text")
         text = str(cq.get("text") or "")
-        content, rule_url = _content(type_, text, rule.get("url"))
+        content, rule_url, rule_rating = _content(type_, text, rule.get("url"))
         out.append({
             "weekId": week_id, "qid": str(cq["qid"]), "type": type_, "text": text,
             "options": [str(o) for o in cq.get("options") or []],
-            "content": content, "ruleUrl": rule_url, "tokens": tokens(text),
+            "content": content, "ruleUrl": rule_url, "ruleRating": rule_rating,
+            "scale": scales.get(cq["qid"]) if type_ == "rating" else None,
+            "weekTopic": meta.get("topic"), "weekRule": rule.get("title"), "weekIdea": ctx.get("idea"),
+            "tokens": tokens(text),
         })
     return out
 
@@ -97,12 +125,13 @@ def _why(a, b):
         return None
     if a["type"] not in GROUPABLE_TYPES or a["type"] != b["type"]:
         return None
-    ca, cb = a.get("content", "topic"), b.get("content", "topic")
-    if ca == "rule" or cb == "rule":
-        same_rule = ca == cb == "rule" and a.get("ruleUrl") and a.get("ruleUrl") == b.get("ruleUrl")
+    if a.get("ruleRating") or b.get("ruleRating"):
+        same_rule = a.get("ruleRating") and b.get("ruleRating") and a.get("ruleUrl") \
+            and a.get("ruleUrl") == b.get("ruleUrl")
         return "rule-url" if same_rule else None
-    if ca != "topic" or cb != "topic":
-        return None          # each week's video / task is a different piece of content
+    # each week's video / task is a different piece of content
+    if a.get("content") in ("video", "task") or b.get("content") in ("video", "task"):
+        return None
     a_tok = a.get("tokens") if a.get("tokens") is not None else tokens(a["text"])
     b_tok = b.get("tokens") if b.get("tokens") is not None else tokens(b["text"])
     return "text" if jaccard(a_tok, b_tok) >= TEXT_OVERLAP else None

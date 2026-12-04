@@ -4,12 +4,14 @@ Counts over tags (topic gaps) are computed later in code by the warehouse
 builder; nothing here counts. The AI sees answer text and short ids only, never
 a name or a person key.
 """
+import hashlib
 import json
 import re
 
 MAX_TAGS = 3
 MAX_TAG_LEN = 40
 _PROMPT_TEXT_MAX = 1000
+CHUNK = 60            # answers per AI call: keeps a big week well inside the call timeout
 
 # Answers that say nothing are never sent (and never tagged).
 _FILLER = {"", "n/a", "na", "n.a.", "none", "nil", "no", "nope", "nothing", "nothing to add",
@@ -21,8 +23,7 @@ This week's topic: {topic}
 For each answer, give 0 to 3 short topic tags naming the specific technologies, tools, practices
 or subjects it talks about (for example "Aspire", "Bicep", "GitHub Copilot", "Code Review").
 Use the common name of the thing, 1 to 4 words, at most 40 characters. No sentiment, no opinions,
-no people's names. An answer that names no subject gets [].
-Also give up to 3 tags naming this week's topic itself, as the item with id "topic".
+no people's names. An answer that names no subject gets [].{topic_ask}
 
 Reply with ONLY a JSON array, nothing else:
 [{{"id": "<id exactly as given>", "tags": ["...", "..."]}}]
@@ -93,32 +94,56 @@ def week_topics(consolidated):
     return _dedupe([meta.get("topic"), rule.get("title")])
 
 
-def tag_prompt(topics, items):
+_TOPIC_ASK = '\nAlso give up to 3 tags naming this week\'s topic itself, as the item with id "topic".'
+
+
+def tag_prompt(topics, items, ask_topic=True):
     topic = " / ".join(topics) or "(not given)"
-    return TAG_PROMPT.format(topic=topic, items=json.dumps(items, ensure_ascii=False, indent=0))
+    return TAG_PROMPT.format(topic=topic, topic_ask=_TOPIC_ASK if ask_topic else "",
+                             items=json.dumps(items, ensure_ascii=False, indent=0))
 
 
-def tag_week(week_id, consolidated, doc, ai):
-    """Tag the week's untagged free-text answers in one AI call; always (re)sets
-    the week's topics. Mutates `doc`; returns True when a call was made."""
+def text_hash(text):
+    return hashlib.sha256(str(text).strip().encode("utf-8")).hexdigest()[:12]
+
+
+def tag_week(week_id, consolidated, doc, ai, on_call=None):
+    """Tag the week's untagged (or changed) free-text answers, ≤ CHUNK per AI call;
+    drop tags of the week's answers that are gone; always (re)set the week's
+    topics. Mutates `doc`; `on_call(doc)` runs after each call. Returns True
+    when a call was made."""
     answers = doc.setdefault("answers", {})
+    hashes = doc.setdefault("textHashes", {})
     topics_by_week = doc.setdefault("weekTopics", {})
     topics = _dedupe(week_topics(consolidated) + list(topics_by_week.get(week_id) or []))
     topics_by_week[week_id] = topics
 
-    pending = [(k, t) for k, t in free_text_answers(week_id, consolidated) if k not in answers]
-    if not pending or not ai.can_call():
-        return False
-    ids = {f"a{i + 1}": key for i, (key, _) in enumerate(pending)}
-    items = [{"id": f"a{i + 1}", "text": text[:_PROMPT_TEXT_MAX]} for i, (_, text) in enumerate(pending)]
-    reply = ai.ask(tag_prompt(topics, items))
-    if not isinstance(reply, list):
-        return True
-    for item in reply:
-        if not isinstance(item, dict) or not isinstance(item.get("tags"), list):
-            continue
-        if item.get("id") == "topic":
-            topics_by_week[week_id] = _dedupe(topics + clean_tags(item["tags"]))
-        elif item.get("id") in ids:
-            answers[ids[item["id"]]] = clean_tags(item["tags"])
-    return True
+    current = free_text_answers(week_id, consolidated)
+    keep = {k for k, _ in current}
+    for k in [k for k in answers if k.startswith(week_id + "/") and k not in keep]:
+        del answers[k]
+    for k in [k for k in hashes if k.startswith(week_id + "/") and k not in keep]:
+        del hashes[k]
+
+    pending = [(k, t) for k, t in current if k not in answers or hashes.get(k) != text_hash(t)]
+    called = False
+    for start in range(0, len(pending), CHUNK):
+        if not ai.can_call():
+            break
+        chunk = pending[start:start + CHUNK]
+        ids = {f"a{i + 1}": (key, text) for i, (key, text) in enumerate(chunk)}
+        items = [{"id": i, "text": text[:_PROMPT_TEXT_MAX]} for i, (_, text) in ids.items()]
+        reply = ai.ask(tag_prompt(topics, items, ask_topic=start == 0))
+        called = True
+        for item in reply if isinstance(reply, list) else []:
+            if not isinstance(item, dict) or not isinstance(item.get("tags"), list):
+                continue
+            if item.get("id") == "topic" and start == 0:
+                topics_by_week[week_id] = topics = _dedupe(topics + clean_tags(item["tags"]))
+            elif item.get("id") in ids:
+                key, text = ids[item["id"]]
+                answers[key] = clean_tags(item["tags"])
+                hashes[key] = text_hash(text)
+        if on_call:
+            on_call(doc)
+    return called

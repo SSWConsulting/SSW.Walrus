@@ -8,11 +8,16 @@ import re
 import subprocess
 import tempfile
 
-CALL_TIMEOUT_S = 300
+CALL_TIMEOUT_S = 180
+MAX_TIMEOUTS = 2      # after this many slow calls, stop: the job's time budget matters more
 
 
 class AIUnavailable(Exception):
-    """The `claude` CLI is missing, failed, or timed out."""
+    """The `claude` CLI is missing, can't run, or failed: no more calls this run."""
+
+
+class AITimeout(Exception):
+    """One call took too long: skip it, keep going."""
 
 
 def subprocess_runner(args, prompt, timeout=CALL_TIMEOUT_S):
@@ -20,12 +25,12 @@ def subprocess_runner(args, prompt, timeout=CALL_TIMEOUT_S):
     temp folder so no project CLAUDE.md (the survey-analysis instructions) is
     loaded into a labelling call."""
     try:
-        proc = subprocess.run(args, input=prompt, capture_output=True, text=True, timeout=timeout,
-                              cwd=tempfile.gettempdir())
-    except FileNotFoundError as e:
-        raise AIUnavailable(f"{args[0]} not found") from e
+        proc = subprocess.run(args, input=prompt, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=timeout, cwd=tempfile.gettempdir())
     except subprocess.TimeoutExpired as e:
-        raise AIUnavailable(f"{args[0]} timed out after {timeout}s") from e
+        raise AITimeout(f"{args[0]} timed out after {timeout}s") from e
+    except OSError as e:          # not found, not executable, …
+        raise AIUnavailable(f"{args[0]} could not run: {e}") from e
     if proc.returncode != 0:
         raise AIUnavailable(f"{args[0]} exited {proc.returncode}: {(proc.stderr or '').strip()[:300]}")
     return proc.stdout
@@ -59,6 +64,7 @@ class Claude:
         self.command = command
         self.log = log or (lambda msg: None)
         self.calls = 0
+        self.timeouts = 0
         self.available = True
 
     def args(self):
@@ -78,6 +84,14 @@ class Claude:
         except AIUnavailable as e:
             self.available = False
             self.log(f"AI unavailable, no more calls this run: {e}")
+            return None
+        except AITimeout as e:
+            self.timeouts += 1
+            if self.timeouts >= MAX_TIMEOUTS:
+                self.available = False
+                self.log(f"AI too slow ({self.timeouts} timeouts), no more calls this run: {e}")
+            else:
+                self.log(f"AI call skipped: {e}")
             return None
         envelope = extract_json(out) if isinstance(out, str) else None
         if not isinstance(envelope, dict):

@@ -4,8 +4,10 @@
     python3 templates/enrich-warehouse.py DATA_DIR [--model M] [--max-calls N]
 
 Reads   DATA_DIR/weeks/*/week.json + consolidated.json
-Updates DATA_DIR/derived/question-groups.json  (same-question groups + the AI's cached decisions)
-        DATA_DIR/derived/topic-tags.json       (free-text topic tags + each week's own topics)
+Updates DATA_DIR/derived/question-groups.json  (same-question groups + the AI's cached decisions,
+                                               each stamped with a fingerprint of the two questions)
+        DATA_DIR/derived/topic-tags.json       (free-text topic tags + each week's own topics, plus
+                                               textHashes so a changed answer is tagged again)
 
 Only items not already in the caches are sent to `claude -p`. Two questions are
 grouped only when the AI says "same" AND the code gate agrees (same type, ≥ 60%
@@ -116,13 +118,12 @@ def run(data_dir, ai, log=_stderr):
     if judged["pending"] and not ai.can_call():
         log(f"{judged['pending']} question pair(s) still need the AI; they wait for the next run")
 
-    tags_doc = read_cache(derived / TAGS_FILE, ("answers", "weekTopics"), log)
+    tags_doc = read_cache(derived / TAGS_FILE, ("answers", "weekTopics", "textHashes"), log)
     untagged_weeks = 0
-    for week_id, cons in weeks:
-        pending = any(k not in tags_doc["answers"] for k, _ in tags.free_text_answers(week_id, cons))
-        if tags.tag_week(week_id, cons, tags_doc, ai):
-            write_json(derived / TAGS_FILE, tags_doc)
-        elif pending:
+    for week_id, cons in reversed(weeks):          # newest first: this week's run never starves
+        tags.tag_week(week_id, cons, tags_doc, ai, on_call=lambda doc: write_json(derived / TAGS_FILE, doc))
+        hashes = tags_doc["textHashes"]
+        if any(hashes.get(k) != tags.text_hash(t) for k, t in tags.free_text_answers(week_id, cons)):
             untagged_weeks += 1
     write_json(derived / TAGS_FILE, tags_doc)
     if untagged_weeks:

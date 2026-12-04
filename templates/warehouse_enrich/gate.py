@@ -79,3 +79,85 @@ def build_groups(questions, decisions):
         basis = "rule-url" if c["basis"] == {"rule-url"} else "ai+options"
         groups[_group_id(members)] = {"members": members, "basis": basis}
     return dict(sorted(groups.items()))
+
+
+# ----------------------------------------------------------------------------
+# the AI judge (cached): only pairs that pass the gate and have no answer yet
+# ----------------------------------------------------------------------------
+
+BATCH_SIZE = 40
+_REASON_MAX = 300
+
+PAIR_PROMPT = """You are matching questions from SSW's weekly "Chewing the Fat" staff tech polls.
+Two questions are the SAME only when a person's answers to both could fairly be compared
+side by side: they ask the same thing about the same subject, with the same kind of answer.
+Similar wording about a different subject (a different tool, rule, video or task) is NOT the same.
+When unsure, answer false: a wrong comparison is worse than none.
+
+For each pair below, reply with ONLY a JSON array, one item per pair, nothing else:
+[{{"pair": "<pair key exactly as given>", "same": true or false, "reason": "<one short sentence>"}}]
+
+Pairs:
+{pairs}
+"""
+
+
+def _describe(q):
+    parts = [f'week {q["weekId"]}, {q["type"]}: "{q["text"]}"']
+    if q.get("options"):
+        parts.append("options: " + "; ".join(q["options"]))
+    return " | ".join(parts)
+
+
+def pair_prompt(batch):
+    lines = []
+    for p in batch:
+        lines.append(f'- pair: {p["key"]}\n  A: {_describe(p["a"])}\n  B: {_describe(p["b"])}')
+    return PAIR_PROMPT.format(pairs="\n".join(lines))
+
+
+def _settled(d, current_gate):
+    """A cached decision needs no new AI call: it was asked (cached gate "pass"),
+    or the gate still fails exactly as it did."""
+    return isinstance(d, dict) and isinstance(d.get("same"), bool) and (
+        d.get("gate") == "pass" or d.get("gate") == current_gate)
+
+
+def judge_pairs(pairs, decisions, ai, batch_size=BATCH_SIZE, on_batch=None):
+    """Ask the AI about every text candidate it has not answered yet, ≤ batch_size
+    pairs per call. Mutates `decisions`; `on_batch(decisions)` runs after each
+    answered call so a run cut short keeps what it paid for."""
+    pending = []
+    for p in pairs:
+        if p.get("why") != "text":
+            continue                      # rule-url pairs need no AI
+        g = gate(p["a"], p["b"])
+        d = decisions.get(p["key"])
+        if g != "pass":
+            if not _settled(d, g):
+                decisions[p["key"]] = {"same": False, "reason": f"Not sent to the AI: code gate {g}.", "gate": g}
+            elif d.get("gate") != g:
+                d["gate"] = g
+            continue
+        if not _settled(d, g):
+            pending.append(p)
+
+    sent = 0
+    for i in range(0, len(pending), batch_size):
+        if not ai.can_call():
+            break
+        batch = pending[i:i + batch_size]
+        reply = ai.ask(pair_prompt(batch))
+        sent += 1
+        if not isinstance(reply, list):
+            continue
+        keys = {p["key"] for p in batch}
+        for item in reply:
+            if not isinstance(item, dict) or item.get("pair") not in keys or not isinstance(item.get("same"), bool):
+                continue
+            decisions[item["pair"]] = {"same": item["same"],
+                                       "reason": str(item.get("reason") or "")[:_REASON_MAX],
+                                       "gate": "pass"}
+        if on_batch:
+            on_batch(decisions)
+    return {"pending": len(pending), "calls": sent}

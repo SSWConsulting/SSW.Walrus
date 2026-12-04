@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from warehouse_enrich import candidates, gate  # noqa: E402
+from warehouse_enrich import candidates, claude, gate  # noqa: E402
 
 RULE = "https://www.ssw.com.au/rules/ai-cli-tools"
 
@@ -177,6 +177,139 @@ def test_ai_same_but_gate_fail_is_not_grouped():
     A = q("2026-01-02-a", "q1", "single-select", "t", ["w", "x"])
     B = q("2026-02-06-b", "q1", "single-select", "t", ["y", "z"])
     assert gate.build_groups([A, B], decisions=_same(candidates.pair_key(A, B))) == {}
+
+
+# ---------------------------------------------------------------- Task 3.2
+
+class FakeRunner:
+    """Stands in for `claude -p --output-format json`: records each prompt and
+    answers with whatever `reply(prompt)` returns (a Python value, or raw text)."""
+
+    def __init__(self, reply):
+        self.reply = reply
+        self.prompts = []
+        self.args = []
+
+    def __call__(self, args, prompt):
+        self.args.append(args)
+        self.prompts.append(prompt)
+        out = self.reply(prompt)
+        result = out if isinstance(out, str) else json.dumps(out)
+        return json.dumps({"type": "result", "is_error": False, "result": result})
+
+
+def _pairs(n, opts=("A", "B")):
+    out = []
+    for i in range(n):
+        a = q(f"2026-01-{i:03d}-a", "q1", "single-select", "Pick one", list(opts))
+        b = q(f"2026-02-{i:03d}-b", "q1", "single-select", "Pick one", list(opts))
+        out.append({"key": candidates.pair_key(a, b), "a": a, "b": b, "why": "text"})
+    return out
+
+
+def _keys_in(prompt):
+    return set(re.findall(r"2026-\d\d-\d{3}-a/q1\|2026-\d\d-\d{3}-b/q1", prompt))
+
+
+def _all_same(prompt, same=True):
+    return [{"pair": k, "same": same, "reason": "r"} for k in sorted(_keys_in(prompt))]
+
+
+def test_only_uncached_pairs_sent():
+    pairs = _pairs(3)
+    decisions = {pairs[0]["key"]: {"same": True, "reason": "cached", "gate": "pass"}}
+    runner = FakeRunner(_all_same)
+    ai = claude.Claude(runner=runner)
+    gate.judge_pairs(pairs, decisions, ai)
+    assert len(runner.prompts) == 1
+    assert _keys_in(runner.prompts[0]) == {pairs[1]["key"], pairs[2]["key"]}
+    assert decisions[pairs[0]["key"]]["reason"] == "cached"
+    assert decisions[pairs[1]["key"]] == {"same": True, "reason": "r", "gate": "pass"}
+    # a second run sends nothing
+    gate.judge_pairs(pairs, decisions, ai)
+    assert len(runner.prompts) == 1
+
+
+def test_gate_failures_are_never_sent():
+    a = q("2026-01-02-a", "q1", "single-select", "Pick one", ["w", "x"])
+    b = q("2026-02-06-b", "q1", "single-select", "Pick one", ["y", "z"])
+    pairs = [{"key": candidates.pair_key(a, b), "a": a, "b": b, "why": "text"}]
+    runner = FakeRunner(_all_same)
+    decisions = {}
+    gate.judge_pairs(pairs, decisions, claude.Claude(runner=runner))
+    assert runner.prompts == []
+    assert decisions[pairs[0]["key"]]["gate"] == "fail:options"
+    assert decisions[pairs[0]["key"]]["same"] is False
+
+
+def test_ai_no_is_respected_even_if_gate_passes():
+    pairs = _pairs(1)
+    decisions = {}
+    gate.judge_pairs(pairs, decisions, claude.Claude(runner=FakeRunner(lambda p: _all_same(p, False))))
+    assert decisions[pairs[0]["key"]]["same"] is False
+    assert gate.build_groups([pairs[0]["a"], pairs[0]["b"]], decisions) == {}
+
+
+def test_malformed_ai_json_skips_pair():
+    pairs = _pairs(3)
+    decisions = {}
+    # not JSON at all -> nothing decided, no crash
+    gate.judge_pairs(pairs, decisions, claude.Claude(runner=FakeRunner(lambda p: "Sure! They look the same.")))
+    assert decisions == {}
+    # fenced JSON with one good item, one non-bool "same", one unknown pair
+    good, bad = pairs[0]["key"], pairs[1]["key"]
+
+    def reply(_):
+        return "```json\n" + json.dumps([
+            {"pair": good, "same": True, "reason": "both ask which CLI"},
+            {"pair": bad, "same": "yes", "reason": "?"},
+            {"pair": "nope|nope", "same": True},
+            "garbage",
+        ]) + "\n```"
+    gate.judge_pairs(pairs, decisions, claude.Claude(runner=FakeRunner(reply)))
+    assert set(decisions) == {good}, decisions
+    # the outer envelope itself broken, or an error result
+    for raw in ["not json", json.dumps({"is_error": True, "result": "overloaded"})]:
+        d = {}
+        gate.judge_pairs(pairs, d, claude.Claude(runner=lambda args, prompt, raw=raw: raw))
+        assert d == {}
+
+
+def test_max_calls_caps_batches():
+    pairs = _pairs(85)
+    runner = FakeRunner(_all_same)
+    decisions = {}
+    ai = claude.Claude(runner=runner, max_calls=2)
+    gate.judge_pairs(pairs, decisions, ai)
+    assert len(runner.prompts) == 2
+    assert all(len(_keys_in(p)) <= 40 for p in runner.prompts)
+    assert len(decisions) == 80
+    assert ai.calls == 2 and not ai.can_call()
+
+
+def test_missing_claude_is_not_a_crash():
+    pairs = _pairs(85)
+    ai = claude.Claude(runner=claude.subprocess_runner, command="walrus-no-such-claude-binary")
+    decisions = {}
+    gate.judge_pairs(pairs, decisions, ai)
+    assert decisions == {}
+    assert not ai.available and ai.calls == 1   # gave up after the first failure
+
+
+def test_claude_command_line():
+    runner = FakeRunner(lambda p: [])
+    claude.Claude(runner=runner, model="claude-sonnet-5-5").ask("hi")
+    assert runner.args[0] == ["claude", "-p", "--output-format", "json", "--tools", "",
+                              "--no-session-persistence", "--model", "claude-sonnet-5-5"], runner.args
+    assert runner.prompts == ["hi"]
+
+
+def test_saves_after_every_batch():
+    pairs = _pairs(45)
+    saved = []
+    gate.judge_pairs(pairs, {}, claude.Claude(runner=FakeRunner(_all_same)),
+                     on_batch=lambda d: saved.append(len(d)))
+    assert saved == [40, 45], saved
 
 
 TESTS = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]

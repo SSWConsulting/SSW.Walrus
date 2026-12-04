@@ -71,6 +71,9 @@ function parseRange(header, size) {
 }
 
 export function createHandler({ config, auth, reports, logger = console }) {
+  // One JSON line per sign-in and per dashboard view. App Service sends console output to the
+  // Log Analytics workspace (AppServiceConsoleLogs), where infra/queries/ reads it back.
+  const track = (event, fields) => logger.info(JSON.stringify({ walrusEvent: event, ...fields }));
   const pageCsp = `default-src 'self'; img-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self' ${config.issuer}; base-uri 'none'`;
 
   async function streamBlob(req, res, name) {
@@ -169,6 +172,7 @@ export function createHandler({ config, auth, reports, logger = console }) {
         const hint = idToken ? seal(config.sessionKey, 'id_token', { idToken }, SESSION_SECONDS) : '';
         res.setHeader('Set-Cookie', [clear, cookie(SESSION, session, SESSION_SECONDS),
           ...(hint && hint.length < MAX_COOKIE ? [cookie(ID_TOKEN, hint, SESSION_SECONDS)] : [])]);
+        track('SignIn', { email: normalizedEmail(claims.email) });
         return redirect(res, transaction.returnTo);
       }
 
@@ -205,7 +209,13 @@ export function createHandler({ config, auth, reports, logger = console }) {
       }
       const name = blobName(url.pathname);
       if (!name) return html(req, res, 404, messagePage('Not found', 'There is no dashboard at this address.'));
-      return await streamBlob(req, res, name);
+      await streamBlob(req, res, name);
+      // A dashboard is one index.html; its video and other files are not separate views.
+      // 304 counts too: the dashboards revalidate on every open, so a repeat visit is a 304.
+      if (req.method === 'GET' && name.endsWith('/index.html') && (res.statusCode === 200 || res.statusCode === 304)) {
+        track('DashboardView', { email: user.email, survey: name.slice(0, -'/index.html'.length) });
+      }
+      return undefined;
     } catch (error) {
       logger.error('Walrus portal request failed', { path: req.url, code: error.code, message: error.message });
       if (res.headersSent) return res.destroy();

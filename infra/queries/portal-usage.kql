@@ -1,0 +1,24 @@
+// Walrus portal usage. Run in the log-walrus-<env> Log Analytics workspace (Logs blade),
+// or: az monitor log-analytics query -w <workspace customerId> --analytics-query @infra/queries/portal-usage.kql
+// Each query below is separate: select one and run it.
+
+// Every sign-in and dashboard view, newest first
+AppServiceConsoleLogs
+| where ResultDescription has "walrusEvent"
+| extend e = parse_json(ResultDescription)
+| project TimeGenerated, Event = tostring(e.walrusEvent), Email = tostring(e.email), Survey = tostring(e.survey)
+| order by TimeGenerated desc
+
+// Who opened each dashboard, with how many times and when last
+AppServiceConsoleLogs
+| where ResultDescription has "DashboardView"
+| extend e = parse_json(ResultDescription)
+| summarize Views = count(), LastViewed = max(TimeGenerated) by Survey = tostring(e.survey), Email = tostring(e.email)
+| order by Survey asc, Views desc
+
+// Readers per dashboard
+AppServiceConsoleLogs
+| where ResultDescription has "DashboardView"
+| extend e = parse_json(ResultDescription)
+| summarize People = dcount(tostring(e.email)), Views = count() by Survey = tostring(e.survey)
+| order by People desc

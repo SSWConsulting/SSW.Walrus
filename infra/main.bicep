@@ -43,6 +43,9 @@ param sharePointSiteUrl string = 'https://sswcom.sharepoint.com/sites/SSWFreeLun
 @description('Folder the Forms export is dropped into each week (read only; never written)')
 param sharePointFolderPath string = '/Shared Documents/General'
 
+@description('Shared mailbox the result and alert emails are sent from')
+param senderMailbox string
+
 @description('Weekly result email recipients')
 @minLength(1)
 param resultEmailTo array
@@ -61,7 +64,7 @@ param allStaffEmailBcc array = []
 @description('Run the Logic App on its Monday schedule (false = workflow disabled)')
 param scheduleEnabled bool
 
-@description('Deploy the SharePoint/Outlook API connections. Set false after the first deploy if redeploying resets their authorisation.')
+@description('Deploy the SharePoint API connection. Set false after the first deploy if redeploying resets its authorisation.')
 param deployConnections bool = true
 
 @description('Walrus portal origin. Empty = the App Service default host. Must match the IdentityServer client redirect URI.')
@@ -90,6 +93,19 @@ module managedIdentity 'modules/managedIdentity.bicep' = {
   }
 }
 
+// 1a. The Logic App's mail identity: only it can send mail (granted by an Exchange admin,
+// scoped to senderMailbox). Kept apart from the job identity, because the job runs agents.
+module mailIdentity 'modules/managedIdentity.bicep' = {
+  name: 'provision-mail-identity-${suffix}'
+  params: {
+    project: project
+    environment: environment
+    location: location
+    costCategoryTag: costCategoryTag
+    name: 'id-${project}-mail-${environment}'
+  }
+}
+
 // 1b. The portal's own identity: read-only (reports + data containers, the session-key secret).
 // The job / Logic App identity above keeps write access everywhere.
 module portalIdentity 'modules/managedIdentity.bicep' = {
@@ -102,7 +118,6 @@ module portalIdentity 'modules/managedIdentity.bicep' = {
     name: 'id-${project}-portal-${environment}'
   }
 }
-
 // 2. Key Vault
 module keyVault 'modules/keyVault.bicep' = {
   name: 'provision-keyvault-${suffix}'
@@ -239,7 +254,7 @@ module containerApp 'modules/containerApp.bicep' = {
   ]
 }
 
-// 7. SharePoint + Outlook API connections (authorise once in the portal)
+// 7. SharePoint API connection (authorise once in the portal)
 module logicAppConnections 'modules/logicAppConnections.bicep' = if (deployConnections) {
   name: 'provision-logic-connections-${suffix}'
   params: {
@@ -258,6 +273,8 @@ module logicApp 'modules/logicApp.bicep' = {
     environment: environment
     location: location
     managedIdentityId: managedIdentity.outputs.id
+    mailIdentityId: mailIdentity.outputs.id
+    senderMailbox: senderMailbox
     storageAccountName: storage.outputs.name
     jobName: containerApp.outputs.jobName
     sharePointSiteUrl: sharePointSiteUrl
@@ -276,6 +293,9 @@ module logicApp 'modules/logicApp.bicep' = {
 // Outputs
 output managedIdentityClientId string = managedIdentity.outputs.clientId
 output portalIdentityClientId string = portalIdentity.outputs.clientId
+// An Exchange admin lets this identity send from senderMailbox (docs/logic-app-setup.md).
+output mailIdentityPrincipalId string = mailIdentity.outputs.principalId
+output mailIdentityClientId string = mailIdentity.outputs.clientId
 output keyVaultName string = keyVault.outputs.name
 output keyVaultUrl string = keyVault.outputs.keyVaultUrl
 output storageAccountName string = storage.outputs.name

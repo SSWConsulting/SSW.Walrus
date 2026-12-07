@@ -2,6 +2,7 @@
 // - logic-{project}-{env}-run processes one week, given its date: the export from the
 //   SharePoint folder -> survey-inbox blob -> start the Container App Job -> wait -> read
 //   survey-results/{run}.json -> (only when asked) email + survey-results/processed/{file}.json.
+//   Email goes through Microsoft Graph sendMail from a shared mailbox, as the mail identity.
 //   Definition: ../logicapp/workflow.json. The re-run GitHub Action calls it for past weeks.
 // - logic-{project}-{env} is the Monday 8am AEST schedule: it works out last Friday and
 //   calls the run workflow with email on. Definition: ../logicapp/weekly.json.
@@ -18,6 +19,12 @@ param location string
 
 @description('User-assigned managed identity resource ID (starts the job, reads/writes blobs)')
 param managedIdentityId string
+
+@description('User-assigned identity resource ID that sends the email. Only the Logic App holds it: the job runs agents, so its identity must not be able to send mail.')
+param mailIdentityId string
+
+@description('Mailbox the email is sent from, e.g. walrus@ssw.com.au. The mail identity needs Graph Mail.Send, scoped to this mailbox (docs/logic-app-setup.md).')
+param senderMailbox string
 
 @description('Main storage account name (survey-inbox / survey-results)')
 param storageAccountName string
@@ -47,7 +54,11 @@ param scheduleEnabled bool
 param costCategoryTag object
 
 var sharePointConnectionName = 'conn-sharepoint-${project}-${environment}'
-var office365ConnectionName = 'conn-office365-${project}-${environment}'
+
+// Graph sendMail takes recipients as objects, not addresses.
+var resultRecipients = [for address in resultEmailTo: { emailAddress: { address: address } }]
+var alertRecipients = [for address in alertEmailTo: { emailAddress: { address: address } }]
+var resultBccRecipients = [for address in resultEmailBcc: { emailAddress: { address: address } }]
 
 resource runWorkflow 'Microsoft.Logic/workflows@2019-05-01' = {
   name: 'logic-${project}-${environment}-run'
@@ -56,6 +67,7 @@ resource runWorkflow 'Microsoft.Logic/workflows@2019-05-01' = {
     type: 'UserAssigned'
     userAssignedIdentities: {
       '${managedIdentityId}': {}
+      '${mailIdentityId}': {}
     }
   }
   properties: {
@@ -69,23 +81,20 @@ resource runWorkflow 'Microsoft.Logic/workflows@2019-05-01' = {
             connectionName: sharePointConnectionName
             id: subscriptionResourceId('Microsoft.Web/locations/managedApis', location, 'sharepointonline')
           }
-          office365: {
-            connectionId: resourceId('Microsoft.Web/connections', office365ConnectionName)
-            connectionName: office365ConnectionName
-            id: subscriptionResourceId('Microsoft.Web/locations/managedApis', location, 'office365')
-          }
         }
       }
       identityId: { value: managedIdentityId }
+      mailIdentityId: { value: mailIdentityId }
+      senderMailbox: { value: senderMailbox }
       subscriptionId: { value: subscription().subscriptionId }
       resourceGroup: { value: resourceGroup().name }
       jobName: { value: jobName }
       storageAccount: { value: storageAccountName }
       siteUrl: { value: sharePointSiteUrl }
       folderPath: { value: sharePointFolderPath }
-      resultTo: { value: resultEmailTo }
-      alertTo: { value: alertEmailTo }
-      resultBcc: { value: resultEmailBcc }
+      resultTo: { value: resultRecipients }
+      alertTo: { value: alertRecipients }
+      resultBcc: { value: resultBccRecipients }
     }
   }
   tags: costCategoryTag
@@ -103,7 +112,7 @@ resource weeklyWorkflow 'Microsoft.Logic/workflows@2019-05-01' = {
   tags: costCategoryTag
 }
 
-// Independent of the Outlook connection: if the run itself fails (including the
+// Independent of the workflow's own email: if the run itself fails (including the
 // alert email failing to send), Azure Monitor emails the alert list. Metric
 // alerts bill per rule with no data ingestion — this is not Log Analytics.
 resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {

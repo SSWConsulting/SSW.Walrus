@@ -11,8 +11,12 @@
 .compare-col h2 { font-size: 18px; }
 .compare-col h2 a { color: var(--charcoal); text-decoration: none; }
 .compare-col h2 a:hover { color: var(--primary); }
-.compare-grid .bar, .rule-week .bar { grid-template-columns: minmax(0, 40%) 1fr 44px; }
+.rule-week .bar { grid-template-columns: minmax(0, 40%) 1fr 44px; }
 .compare-grid .bar-label, .rule-week .bar-label { overflow-wrap: anywhere; min-width: 0; }
+/* The side-by-side cards are too narrow for a label column: each option label gets its own line. */
+.compare-grid .bars { gap: 10px; }
+.compare-grid .bar { grid-template-columns: 1fr 44px; row-gap: 4px; }
+.compare-grid .bar .bar-label { grid-column: 1 / -1; line-height: 1.35; }
 .bar.not-asked .bar-value, .bar.not-asked .bar-label { color: var(--muted); }
 .not-asked-note { margin: 8px 0 0; }
 .qtext { margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
@@ -52,9 +56,9 @@
 .examples a.person { color: var(--charcoal); }
 .gap-tag { font-size: 14px; padding: 4px 12px; background: #f3f4f6; color: var(--charcoal); }
 .lens-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 16px; padding: 16px; background: #fff; border: 1px solid var(--border); border-radius: 8px; }
-.lens-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 0; }
+.lens-form label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 0; }
 .lens-form label:first-child { flex: 1 1 320px; }
-.lens-form select { font: inherit; font-size: 14px; color: var(--charcoal); padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; max-width: 100%; }
+.lens-form select { font: inherit; font-size: 14px; color: var(--charcoal); padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; width: 100%; min-width: 0; }
 .lens-form button { font: inherit; font-weight: 600; padding: 9px 18px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; cursor: pointer; }
 .lens-form button:hover { filter: brightness(.95); }
 .lens-col h3 { margin: 0 0 4px; font-size: 16px; }
@@ -62,7 +66,5 @@
   .rank { padding: 14px 14px 14px 40px; }
   .rank::before { left: 8px; }
   .lens-form label:first-child { flex-basis: 100%; }
-  .lens-form select { width: 100%; }
-  /* Keep each option on one line in the side-by-side cards: label, bar, value. */
-  .compare-grid .bar .bar-label, .rule-week .bar .bar-label { grid-column: auto; }
+  .rule-week .bar .bar-label { grid-column: auto; }
 }

@@ -139,7 +139,7 @@ Survey question headers often contain URLs to SSW rules (e.g., `https://www.ssw.
 - **Email addresses** in data MUST be **excluded** from ALL outputs (visual noise, not useful)
 - Verbatim quotes MUST include the **respondent's name** for attribution and the **question they were answering** for context
 - Individual responses are highlighted when notable, interesting, or nonstandard
-- The People list shows per-respondent profiles with all their answers in one view
+- The People list shows per-respondent profiles with all their answers in one view, every question in form order with blanks marked
 
 ## Focus Prompt Handling
 
@@ -178,7 +178,7 @@ The dashboard is an **episode in chapters**: a reader (or the two hosts recordin
 4. **Hot takes** — real disagreements + standout answers
 5. **What's next** — hard truths, signals, gaps, actions, the verdict
 
-…then a divider and **People** (a lookup, outside the story). Each chapter ends with a **"Next: {chapter} →"** button; the last reads **"← Back to the start"**. The URL hash names the open chapter (`#team`) so a chapter can be linked directly.
+…then a divider and the two raw views, **All questions** and **People** (lookups, outside the story, nothing curated). Each chapter ends with a **"Next: {chapter} →"** button; the last reads **"← Back to the start"**. The URL hash names the open chapter (`#team`) so a chapter can be linked directly.
 
 **A chapter with nothing real that week is skipped** (no nav item, no section), never padded: no debates and no standouts → no Hot takes; no themes and no free text → no In their own words. Same rule as Hard Truths.
 
@@ -203,13 +203,14 @@ Each chapter answers ONE question. Before writing content for any section, ask: 
 | **In their own words** | "What is the team saying about the topic in their own words?" | Topic themes, their quotes, every free-text answer |
 | **Hot takes** | "Where did people disagree, and which answers stood out?" | Debates, standout answers |
 | **What's next** | "What should SSW notice and DO about this topic?" | Hard truths, signals, adoption gaps, recommendations, verdict |
-| **People** | "What did each individual person say?" | Per-respondent profiles |
+| **All questions** | "What did everyone answer to each question?" | Every topic question in form order with every answer verbatim and who left it blank. A raw view: it repeats data the chapters curate, on purpose |
+| **People** | "What did each individual person say?" | Per-respondent profiles: every question, every answer |
 | **Blockers** | "Who is blocked, and what is blocking them?" | The standing blocked question — who, by whom, severity, their own words. Below the divider, after People, only when the survey carries the question |
 
 If something could fit two chapters, pick the MORE SPECIFIC one. **The "same topic" test:** if two items are about the same issue, they are the SAME TOPIC regardless of angle — merge them. A score is a beat; what people *said* is a theme; a disagreement is a debate; an adoption gap is a gap (not also a signal); an action is a recommendation.
 
 **Styling rules:**
-- **Built on the SSW Design System** (like SSW.Tiger). The dashboard uses a **DS app-shell**: a left **sidebar nav** (logo + the numbered chapters, a divider, People, `.ds-navitem`) + a **top bar** (survey name + date), not top tabs. The `<head>` aligns the Tailwind config + `:root` tokens to the DS (primary `#CD4242`, semantic success/warning/destructive tokens, `--radius-lg` 8px, DS raised/overlay shadows, **Inter + IBM Plex Mono** fonts). `.ssw-card` is redefined to inherit DS chrome (white surface, 10% border, raised shadow) so all generated cards pick it up automatically. On mobile (<1024px) the sidebar collapses to a horizontal chapter row. Don't reintroduce the old top-tab bar.
+- **Built on the SSW Design System** (like SSW.Tiger). The dashboard uses a **DS app-shell**: a left **sidebar nav** (logo + the numbered chapters, a divider, All questions, People, `.ds-navitem`) + a **top bar** (an **"All surveys" back button** to the portal home, the survey name + date), not top tabs. The `<head>` aligns the Tailwind config + `:root` tokens to the DS (primary `#CD4242`, semantic success/warning/destructive tokens, `--radius-lg` 8px, DS raised/overlay shadows, **Inter + IBM Plex Mono** fonts). `.ssw-card` is redefined to inherit DS chrome (white surface, 10% border, raised shadow) so all generated cards pick it up automatically. On mobile (<1024px) the sidebar collapses to a horizontal chapter row. Don't reintroduce the old top-tab bar.
 - In warning/alert sections (e.g. Hard Truths, Signals), keep body text black (`text-ssw-charcoal`). Only the section heading and border should use accent colors.
 - **Use emoji sparingly.** Do NOT decorate chapter names or section headings with emoji — meaning is carried by the colour system (red/amber/green borders and badges), not icons. The renderer (`build-dashboard.py`) and template are emoji-free; keep them that way.
 
@@ -269,11 +270,24 @@ The hosts' best material: two people can take a side each.
 - **The verdict:** grade (A-F) + `executiveSummary.overallVerdict`, dark gradient banner, the episode's sign-off. Then "← Back to the start".
 - *(The executive summary bullets are not shown on the page — the chapters tell it in order. The result email still uses them. No "Predictions" section.)*
 
+### All questions (below the divider)
+
+The uncurated view, for anyone who wants the data rather than the story. The chapters pick what to show; this tab shows everything.
+
+- **One card per topic question**, in form order (`context.questions`, or the legacy catalogue for an older run): Q tag, the plain-words summary, type, "N of M answered". Expanded: the form's own wording (when the summary differs), plain option counts for choice and rating questions, then **every person's answer verbatim**, A–Z, and a "No answer (n)" line naming the blanks.
+- **Filter box** — matches a person's name or the answer text (punctuation ignored, so `agents.md` finds `AGENTS.md`). Matching cards open themselves.
+- **Click a name** to open that person's card on People; **click a Q tag** on a person's card to open that question here.
+- Data source: `questionBreakdown[].individualResponses` and `freeTextQuestions[].responses` — the code-extracted arrays, never agent text. Admin columns (lunch order, project name, the blocked question) are not topic questions and stay out, as in "Left out".
+
 ### People (below the divider)
 
-- **Search** — filter by respondent name (search is People-only; `searchQuery` is cleared on leaving People).
-- **Respondent cards** (Alpine.js, expandable): name with **SSW profile photo** (initials fallback when unresolved or the photo 404s), average score, response count, flags, score bar. Expanded: every numeric answer with a score bar, every text answer with its question.
-- Data source: `consolidated.json → people.respondents[]`.
+- **Search** — filter by respondent name (`searchQuery` is shared with the All questions filter and cleared on leaving those two tabs).
+- **Respondent cards** (Alpine.js, expandable): name with **SSW profile photo** (initials fallback when unresolved or the photo 404s), average score, "Answered N of M questions", flags, score bar. Expanded: **every topic question in form order** with this person's answer (rating with a score bar, choices, free text) or "No answer". Anyone who appears in the answers gets a card.
+- Data source: `consolidated.json → people.respondents[]` for the card header, the same answer matrix as All questions for the body. An older run with no question catalogue falls back to `numericResponses` / `textResponses`.
+
+### Back to the portal
+
+The top bar starts with an **"All surveys"** button (an arrow only on phones) linking to `/`, the portal's list of every survey. It is hidden until `/auth/me` answers, like the account bar: on surge or a local file `/` is not the portal.
 
 ### Blockers (below the divider, after People)
 
@@ -395,7 +409,7 @@ never blocks it.
 
 ### CRITICAL: Render with the script, do NOT hand-write HTML
 
-**The dashboard is rendered by a deterministic script — `templates/build-dashboard.py` — NOT by you generating HTML token-by-token.** Hand-generating the cards does not scale: a 79-respondent People tab alone is thousands of lines of HTML, and emitting that as model output blows the job's time budget. The script fills the template's placeholders (`{{CHAPTER_NAV}}`, `{{CHAPTER_SECTIONS}}`, `{{PEOPLE_CARDS}}`, `{{CHART_SCRIPTS}}`, …) from `consolidated.json` in milliseconds, in one pass (text inside the data is never expanded as a placeholder).
+**The dashboard is rendered by a deterministic script — `templates/build-dashboard.py` — NOT by you generating HTML token-by-token.** Hand-generating the cards does not scale: a 79-respondent People tab alone is thousands of lines of HTML, and emitting that as model output blows the job's time budget. The script fills the template's placeholders (`{{CHAPTER_NAV}}`, `{{CHAPTER_SECTIONS}}`, `{{QUESTIONS_TAB}}`, `{{PEOPLE_CARDS}}`, `{{CHART_SCRIPTS}}`, …) from `consolidated.json` in milliseconds, in one pass (text inside the data is never expanded as a placeholder).
 
 Run it:
 

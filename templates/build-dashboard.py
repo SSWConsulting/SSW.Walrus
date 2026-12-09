@@ -92,7 +92,7 @@ def initials(name):
     return (parts[0][0] + parts[-1][0]).upper()
 
 
-def avatar_html(name, photo_url, px=36):
+def avatar_html(name, photo_url, px=36, link=True):
     """Round SSW-profile-photo avatar with an initials fallback.
 
     When photo_url is set, render an <img> tagged .js-avatar; the template's
@@ -102,7 +102,9 @@ def avatar_html(name, photo_url, px=36):
     """
     ini = esc(initials(name))
     box = f'width:{px}px;height:{px}px'
-    person = f' data-person="{esc(name)}"' if name else ""
+    # data-person lets walrus-history.js link the face to the portal person
+    # page; link=False when the face already sits inside a button.
+    person = f' data-person="{esc(name)}"' if name and link else ""
     if photo_url:
         return (
             f'<div class="avatar"{person} style="{box}">'
@@ -484,8 +486,249 @@ def render_sentiment_overview(so):
 # People tab
 # ---------------------------------------------------------------------------
 
-def render_people_cards(people):
+# ---------------------------------------------------------------------------
+# Raw answers — every question, every person, nothing curated. The All
+# questions tab and the People tab both read this one matrix, built straight
+# from the code-extracted arrays in consolidated.json (never agent text).
+# ---------------------------------------------------------------------------
+
+def _answered(v):
+    if v is None:
+        return False
+    if isinstance(v, (list, tuple)):
+        return any(_answered(x) for x in v)
+    return str(v).strip() != ""
+
+
+def _choice_parts(v):
+    """A multi-select answer arrives as "A; B; C" (or a list)."""
+    if isinstance(v, (list, tuple)):
+        return [str(x).strip() for x in v if str(x).strip()]
+    return [p.strip() for p in str(v).split(";") if p.strip()]
+
+
+def _fmt_rating(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    return f"{f:g}"
+
+
+def person_key(name):
+    """Attribute- and JS-string-safe key for a person card ('alice-smith')."""
+    return re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-") or "anon"
+
+
+def question_key(number):
+    return re.sub(r"[^A-Za-z0-9]+", "", str(number)) or "Q"
+
+
+def answer_matrix(c):
+    """Every topic question in form order, each with every respondent's raw
+    answer: {"questions": [{number, type, text, summary, answers{name: value}}],
+    "names": [...]} — names from People plus anyone who answered."""
+    ctx = c.get("context") or {}
+    catalogue = ctx.get("questions") or _catalogue_from_legacy(c)
+    by_num, kinds = {}, {}
+    for q in c.get("questionBreakdown") or []:
+        by_num[q.get("number")] = [(r.get("respondent"), r.get("value"))
+                                   for r in q.get("individualResponses") or []]
+        kinds[q.get("number")] = q.get("kind")
+    for q in c.get("freeTextQuestions") or []:
+        by_num[q.get("number")] = [(r.get("respondent"), r.get("text")) for r in q.get("responses") or []]
+        kinds[q.get("number")] = "free-text"
+
+    questions = []
+    for q in catalogue:
+        num = q.get("number")
+        answers = {}
+        for name, v in by_num.get(num, []):
+            if name and _answered(v):
+                answers[name] = v
+        questions.append({"number": num, "type": q.get("type") or kinds.get(num) or "single-select",
+                          "text": q.get("text") or "", "summary": q.get("summary") or "",
+                          "truncated": bool(q.get("truncated")), "answers": answers})
+
+    names = [p.get("name") for p in (c.get("people") or {}).get("respondents") or [] if p.get("name")]
+    seen = set(names)
+    for q in questions:
+        for n in q["answers"]:
+            if n not in seen:
+                seen.add(n)
+                names.append(n)
+    return {"questions": questions, "names": sorted(names, key=lambda n: str(n).casefold())}
+
+
+def _plain(text):
+    """Text compared without invisible characters (Forms puts word joiners in
+    "AGENTS.md") or spacing differences."""
+    return re.sub(r"\s+", " ", re.sub(r"[​-‍⁠﻿]", "", str(text or ""))).strip()
+
+
+def _question_label(q):
+    """The plain-words summary when the skill wrote one, else the form header."""
+    return q.get("summary") or q.get("text") or ""
+
+
+def _raw_answer_html(q, v):
+    """One raw answer, rendered by question type. Free text keeps its line breaks."""
+    t = q.get("type")
+    if t == "rating":
+        try:
+            pct = max(0.0, min(100.0, float(v) / 5 * 100))
+        except (TypeError, ValueError):
+            pct = 0
+        return ('<div class="flex items-center gap-2">'
+                f'<div class="score-bar" style="width:100px"><div class="score-bar-fill {score_class(pct)}" style="width:{pct:.0f}%"></div></div>'
+                f'<span class="text-sm font-semibold text-ssw-charcoal">{esc(_fmt_rating(v))}/5</span></div>')
+    if t == "multi-select":
+        return ('<div class="flex flex-wrap gap-1.5">'
+                + "".join(f'<span class="opt-chip">{esc(p)}</span>' for p in _choice_parts(v)) + '</div>')
+    if t == "free-text":
+        return f'<p class="raw-text">{esc(v)}</p>'
+    return f'<p class="text-sm text-ssw-charcoal">{esc(v)}</p>'
+
+
+def _raw_index(*parts):
+    """Like sidx, but the whole answer: a long free-text answer stays searchable
+    to its last word. matches() in the template folds the query the same way."""
+    text = re.sub(r"[^a-z0-9 ]+", " ", " ".join(str(p) for p in parts if p).lower())
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _answer_search_text(q, v):
+    if q.get("type") == "multi-select":
+        v = " ".join(_choice_parts(v))
+    return str(v)
+
+
+def _tally_chips(q):
+    """Plain counts for a choice or rating question — no percentages, no base."""
+    counts = {}
+    for v in q["answers"].values():
+        if q["type"] == "multi-select":
+            parts = _choice_parts(v)
+        elif q["type"] == "rating":
+            parts = [_fmt_rating(v)]
+        else:
+            parts = [str(v).strip()]
+        for p in parts:
+            counts[p] = counts.get(p, 0) + 1
+
+    def _num(k):
+        try:
+            return float(k)
+        except ValueError:
+            return float("-inf")
+
+    if q["type"] == "rating":
+        order = sorted(counts, key=lambda k: -_num(k))
+        label = lambda k: f"{k}/5"
+    else:
+        order = sorted(counts, key=lambda k: (-counts[k], k.casefold()))
+        label = lambda k: k
+    return "".join(f'<span class="opt-chip">{esc(label(k))} <strong>{counts[k]}</strong></span>' for k in order)
+
+
+def _jump_name(name, photos):
+    """A face + name that opens this person's card on the People tab."""
+    return (
+        f'<button type="button" class="raw-person" @click="showPerson(\'{person_key(name)}\')" '
+        f'title="See everything {esc(name)} answered">'
+        f'{avatar_html(name, (photos or {}).get(name), 28, link=False)}'
+        f'<span class="font-semibold text-sm text-ssw-charcoal">{esc(name)}</span></button>'
+    )
+
+
+def render_questions_tab(c):
+    """All questions: one card per topic question, in form order, listing every
+    person's answer verbatim and who left it blank. No curation."""
+    m = answer_matrix(c)
+    if not m["questions"]:
+        return ""
+    photos = c.get("photos") or {}
+    total = len(m["names"])
+    cards = []
+    for q in m["questions"]:
+        answered = len(q["answers"])
+        blank = [n for n in m["names"] if n not in q["answers"]]
+        rows = []
+        for name in sorted(q["answers"], key=lambda n: str(n).casefold()):
+            v = q["answers"][name]
+            rows.append(
+                f'<div class="raw-row" data-s="{esc(_raw_index(name, _answer_search_text(q, v)))}" '
+                'x-show="matches($el.dataset.s)">'
+                f'{_jump_name(name, photos)}<div class="min-w-0 flex-1">{_raw_answer_html(q, v)}</div></div>'
+            )
+        tally = _tally_chips(q) if q["type"] != "free-text" and q["answers"] else ""
+        label = _question_label(q)
+        # the form's own wording, when the label shown is the skill's summary of it
+        full = q["text"] if q.get("summary") and _plain(q["text"]) != _plain(q["summary"]) else ""
+        body = (
+            '<template x-if="open || searchQuery"><div class="question-card-body p-4">'
+            + (f'<p class="text-xs text-ssw-gray-500 mb-3"><span class="font-semibold">Form text:</span> {esc(full)}'
+               + ('…' if q.get("truncated") else "") + '</p>' if full else "")
+            + (f'<div class="flex flex-wrap gap-1.5 mb-4">{tally}</div>' if tally else "")
+            + (f'<div class="raw-list">{"".join(rows)}</div>' if rows
+               else '<p class="text-sm text-ssw-gray-500">Nobody answered this question.</p>')
+            + (f'<p class="text-xs text-ssw-gray-500 mt-4" x-show="!searchQuery"><span class="font-semibold">No answer ({len(blank)}):</span> '
+               f'{esc(", ".join(blank))}</p>' if blank and rows else "")
+            + '</div></template>'
+        )
+        qk = question_key(q["number"])
+        cards.append(
+            f'<div x-data="{{ open: false }}" data-question-card="{qk}" '
+            '@expand-all.window="open = true" @collapse-all.window="open = false" '
+            f'@open-question.window="if ($event.detail === \'{qk}\') {{ open = true; $nextTick(() => walrusScrollTo($el)) }}" '
+            'class="bg-white rounded-lg border border-ssw-gray-200 overflow-hidden raw-card">'
+            '<div class="question-card-header p-4 flex items-start justify-between gap-3" @click="open = !open">'
+            f'<div class="flex items-start gap-3 flex-1 min-w-0">{qtag(q["number"])}'
+            '<div class="min-w-0">'
+            f'<p class="font-semibold text-ssw-charcoal">{esc(label)}</p>'
+            f'<p class="text-xs text-ssw-gray-500 mt-1">{esc(_TYPE_LABELS.get(q["type"], "Choice"))} · '
+            f'{answered} of {total} answered</p></div></div>'
+            '<span class="chevron-icon ml-3 text-ssw-gray-400" :class="(open || searchQuery) && \'open\'">▼</span>'
+            '</div>' + body + '</div>'
+        )
+    return (
+        '<div data-chapter="questions" x-show="activeTab === \'questions\'" x-cloak>'
+        '<section class="bg-white rounded-xl shadow-sm ssw-card p-6">'
+        '<h2 class="text-lg text-ssw-charcoal mb-2 flex items-center">'
+        '<span class="w-3 h-3 bg-ssw-red rounded-full mr-2"></span>All questions</h2>'
+        '<p class="text-sm text-ssw-gray-500 mb-6">Every question in form order, with every answer exactly as '
+        'it was submitted. Nothing is curated or left out here. Click a name to see everything that person said.</p>'
+        f'<div class="flex flex-col gap-3">{"".join(cards)}</div>'
+        '</section></div>'
+    )
+
+
+def _person_answers_html(p, matrix):
+    """Every question for one person, in form order, blanks included."""
+    name = p.get("name")
+    items = []
+    for q in matrix["questions"]:
+        v = q["answers"].get(name)
+        ans = (_raw_answer_html(q, v) if v is not None
+               else '<p class="text-sm text-ssw-gray-400 italic">No answer</p>')
+        qk = question_key(q["number"])
+        items.append(
+            '<div class="response-item flex items-start gap-3">'
+            f'<button type="button" class="qtag qtag--link" @click="showQuestion(\'{qk}\')" '
+            f'title="See everyone\'s answer to {esc(q["number"])}">{esc(q["number"])}</button>'
+            '<div class="min-w-0 flex-1">'
+            f'<p class="people-question-label">{esc(_question_label(q))}</p>{ans}</div></div>'
+        )
+    return '<div class="raw-list">' + "".join(items) + '</div>'
+
+
+def render_people_cards(people, matrix=None):
     respondents = (people or {}).get("respondents") or []
+    matrix = matrix if matrix and matrix.get("questions") else None
+    if matrix:
+        # everyone named on All questions gets a card, so every name link lands
+        known = {p.get("name") for p in respondents}
+        respondents = respondents + [{"name": n} for n in matrix["names"] if n not in known]
 
     def _avg(p):
         try:
@@ -538,19 +781,28 @@ def render_people_cards(people):
                 f'<p class="text-ssw-gray-600 text-sm">{esc(r.get("text"))}</p></div>'
             )
 
-        body = (
-            '<template x-if="open"><div class="question-card-body p-4">'
-            + ('<h4 class="text-sm font-semibold text-ssw-charcoal mb-2">Numeric Responses</h4>'
-               '<div class="response-list mb-4">' + "".join(num_items) + '</div>' if num_items else "")
-            + ('<h4 class="text-sm font-semibold text-ssw-charcoal mb-2">Text Responses</h4>'
-               '<div class="response-list">' + "".join(text_items) + '</div>' if text_items else "")
-            + '</div></template>'
-        )
+        if matrix:
+            # every question in form order, blanks included — the raw view
+            rc = sum(1 for q in matrix["questions"] if name in q["answers"])
+            count_label = f'Answered {rc} of {len(matrix["questions"])} questions'
+            inner = _person_answers_html(p, matrix)
+        else:
+            # an older consolidated.json with no question catalogue
+            count_label = f'{rc} responses'
+            inner = (
+                ('<h4 class="text-sm font-semibold text-ssw-charcoal mb-2">Numeric Responses</h4>'
+                 '<div class="response-list mb-4">' + "".join(num_items) + '</div>' if num_items else "")
+                + ('<h4 class="text-sm font-semibold text-ssw-charcoal mb-2">Text Responses</h4>'
+                   '<div class="response-list">' + "".join(text_items) + '</div>' if text_items else "")
+            )
+        body = '<template x-if="open"><div class="question-card-body p-4">' + inner + '</div></template>'
 
         avg_label = f'{avg}/5' if avg is not None else '—'
+        pk = person_key(name)
         cards.append(
-            f'<div x-data="{{ open: false }}" '
+            f'<div x-data="{{ open: false }}" data-person-card="{pk}" '
             '@expand-all.window="open = true" @collapse-all.window="open = false" '
+            f'@open-person.window="if ($event.detail === \'{pk}\') {{ open = true; $nextTick(() => walrusScrollTo($el)) }}" '
             f'x-show="!searchQuery || \'{idx}\'.includes(searchQuery.toLowerCase())" '
             f':style="{{ order: peopleSort === \'rating\' ? {rating_rank[i]} : {alpha_rank[i]} }}" '
             'class="bg-white rounded-lg border border-ssw-gray-200 overflow-hidden">'
@@ -561,7 +813,7 @@ def render_people_cards(people):
             f'<p class="font-semibold text-ssw-charcoal">{person_name(name)}</p>'
             '<div class="flex items-center gap-3 mt-1 flex-wrap">'
             f'<span class="text-xs text-ssw-gray-500">Avg: {esc(avg_label)}</span>'
-            f'<span class="text-xs text-ssw-gray-500">{esc(rc)} responses</span>'
+            f'<span class="text-xs text-ssw-gray-500">{esc(count_label)}</span>'
             f'{flag_html}</div></div>'
             f'<div class="score-bar max-w-[120px] flex-shrink-0"><div class="score-bar-fill {cls}" style="width: {pct:.0f}%"></div></div>'
             '</div>'
@@ -830,6 +1082,7 @@ _ICONS = {
     "next": '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/>',
     "people": '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
     "blockers": '<circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/>',
+    "questions": '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
 }
 
 
@@ -857,9 +1110,13 @@ def _nav_button(cid, label, number=None):
 
 
 def extras_present(c):
-    """The sections below the divider, outside the story. Blockers only when the
-    survey carries the standing blocked question."""
-    extras = [("people", "People")]
+    """The sections below the divider, outside the story: the raw, uncurated
+    views (All questions, People), then Blockers only when the survey carries
+    the standing blocked question."""
+    extras = []
+    if answer_matrix(c)["questions"]:
+        extras.append(("questions", "All questions"))
+    extras.append(("people", "People"))
     if c.get("blockers"):
         extras.append(("blockers", "Blockers"))
     return extras
@@ -1388,7 +1645,8 @@ def main():
         "{{DATE}}": esc(meta.get("dateRange") or ""),
         "{{RESPONSE_COUNT}}": esc(meta.get("responseCount") or 0),
         "{{COMPLETION_RATE}}": esc(meta.get("completionRate") or 100),
-        "{{PEOPLE_CARDS}}": render_people_cards(c.get("people")),
+        "{{QUESTIONS_TAB}}": render_questions_tab(c),
+        "{{PEOPLE_CARDS}}": render_people_cards(c.get("people"), answer_matrix(c)),
         "{{BLOCKERS_TAB}}": render_blockers_tab(c.get("blockers")),
         "{{CHART_SCRIPTS}}": render_chart_scripts(c),
         "{{HISTORY_SCRIPT}}": history_script(),

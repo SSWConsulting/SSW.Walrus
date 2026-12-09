@@ -103,13 +103,19 @@ The optional `consolidator` agent only does a light polish pass on synthesis fie
 ## Dashboard (`build-dashboard.py` + `survey-dashboard.html`)
 
 An **episode in chapters** — The topic → Where the team is at → In their own words →
-Hot takes → What's next, then People (and **Blockers**, when the survey carries the standing
-blocked question) below a divider — in an **SSW Design System
+Hot takes → What's next, then the raw views **All questions** and **People** (and **Blockers**,
+when the survey carries the standing blocked question) below a divider — in an **SSW Design System
 app-shell**: a left sidebar nav + top bar (not top tabs), with the
 Tailwind config + `:root` tokens aligned to the DS (primary `#CD4242`, DS radius/shadows,
 Inter + IBM Plex Mono). `.ssw-card` is redefined to inherit DS chrome so generated cards
 pick it up automatically. Renderer notes worth knowing:
 
+- **Raw views** — All questions lists every topic question in form order with every answer
+  verbatim and who left it blank; each People card lists every question with that person's
+  answer or "No answer". Both read one answer matrix (`answer_matrix()`) built from the
+  code-extracted arrays, and link to each other (a name opens the person, a Q tag the question).
+- **Back to the portal** — an "All surveys" button in the top bar links to `/`. It shows only
+  when `/auth/me` answers, so it never appears on surge or a local file.
 - **SSW logo** — the official logo (`templates/assets/ssw-logo.png`) is inlined as a
   base64 data URI into the sidebar and footer, so the deployed HTML is self-contained.
 - **Chapter 1 primes the reader** — the topic, the rule/video/task boxes and every

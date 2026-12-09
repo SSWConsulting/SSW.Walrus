@@ -386,8 +386,66 @@ def people_sort_orders_by_name_and_by_rating():
     assert rating == [2, 3, 0, 1], rating    # Alice 4.0, Dan 4.0, cara 3.5, Bob none
 
 
+def all_questions_tab_lists_every_question_and_answer(html):
+    """The raw view: every catalogue question in form order, every answer, and
+    who left it blank. It sits below the divider, before People."""
+    n = nav(html)
+    assert n.find("ds-navdivider") < n.find(">All questions<") < n.find(">People<"), n
+    ids = json.loads(re.search(r"chapters: (\[.*?\])", html).group(1))
+    assert "questions" in ids and ids.index("questions") < ids.index("people"), ids
+    section = chapter(html, "questions")
+    assert section, "no All questions section"
+    cards = re.findall(r'data-question-card="(Q\d+)"', section)
+    assert cards == ["Q1", "Q2", "Q3", "Q4", "Q5"], cards          # Q3/Q4 have no beat quotes, still here
+    # verbatim answers, a jump to the person, and the blanks named
+    assert "Every week" in section and "Removed stale rules." in section
+    assert "showPerson('bob-jones')" in section
+    assert "No answer (3):" in section                              # Q2: only Bob of 4 people
+    assert "0 of 4 answered" in section                             # Q3 nobody answered
+    assert "ds-nextbtn" not in section                              # outside the story
+
+
+def people_cards_show_every_question_with_blanks(html):
+    people = chapter(html, "people")
+    alice = re.search(r'data-person-card="alice-smith".*?(?=data-person-card=|$)', people, re.S).group(0)
+    assert "Answered 1 of 5 questions" in alice, alice[:400]
+    assert alice.count("showQuestion(") == 5                         # a tag per question, Q1..Q5
+    assert alice.count("No answer") == 4
+    # people who only appear in the answers still get a card
+    assert 'data-person-card="eve-park"' in people
+
+
+def multi_select_answers_render_as_chips():
+    c = copy.deepcopy(FIXTURE)
+    c["context"]["questions"].append({"qid": "q6", "number": "Q6", "type": "multi-select",
+                                      "text": "Which tools?", "options": ["A", "B"]})
+    c["questionBreakdown"].append({"id": "q6", "number": "Q6", "kind": "multi-select", "text": "Which tools?",
+                                   "individualResponses": [{"respondent": "Dan Wu", "value": "Copilot; Claude Code"}]})
+    section = chapter(render(c), "questions")
+    assert '<span class="opt-chip">Copilot</span>' in section
+    assert '<span class="opt-chip">Claude Code <strong>1</strong></span>' in section   # tally
+
+
+def back_to_portal_link_is_hidden_until_the_portal_answers(html):
+    m = re.search(r'<a id="walrus-portal-link" href="/"[^>]*>', html)
+    assert m and " hidden" in m.group(0), m
+    assert "getElementById('walrus-portal-link').hidden = false" in html
+
+
+def raw_answers_are_escaped():
+    c = copy.deepcopy(FIXTURE)
+    c["freeTextQuestions"][0]["responses"].append({"respondent": "Gus Hal", "text": "<script>x</script> it's \"fine\""})
+    section = chapter(render(c), "questions")
+    assert "<script>x" not in section and "&lt;script&gt;x" in section
+
+
 def main():
     html = render(FIXTURE)
+    all_questions_tab_lists_every_question_and_answer(html)
+    people_cards_show_every_question_with_blanks(html)
+    multi_select_answers_render_as_chips()
+    back_to_portal_link_is_hidden_until_the_portal_answers(html)
+    raw_answers_are_escaped()
     test_beat_shows_headline_tag_and_base(html)
     test_questions_without_a_beat_stay_reachable(html)
     test_rule_and_video_ratings_come_last(html)

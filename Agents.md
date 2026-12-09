@@ -132,7 +132,8 @@ surveys/{survey-name}/
 | In their own words | Free-text themes and quotes, every free-text answer |
 | Hot takes | Real disagreements (debates) and standout answers |
 | What's next | Hard truths, signals, adoption gaps, recommendations, verdict |
-| People | Individual respondent profiles, all their responses |
+| All questions | Every question in form order with every answer verbatim and who left it blank (raw, uncurated) |
+| People | Individual respondent profiles: every question, their answer or "No answer" |
 
 **Score decisively.** 7/10 is mediocre in surveys, not good. Real satisfaction starts at 8+. Don't let averages disguise reality.
 

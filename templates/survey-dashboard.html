@@ -15,6 +15,13 @@
     <script>
         // Chapter state. The URL hash names the open chapter (#team), so a
         // chapter can be linked directly; Next buttons call go() and scroll up.
+        // Scroll a card into view once its tab is showing. Alpine shows the new
+        // tab a frame or two after the switch, and a hidden card cannot scroll.
+        function walrusScrollTo(el, tries) {
+            tries = tries || 0;
+            if (el.offsetParent || tries > 50) { el.scrollIntoView({ block: 'start' }); return; }
+            setTimeout(function () { walrusScrollTo(el, tries + 1); }, 20);
+        }
         function dashboard() {
             return {
                 chapters: {{CHAPTER_IDS}},
@@ -29,6 +36,28 @@
                 go(id) {
                     this.activeTab = id;
                     window.scrollTo(0, 0);
+                },
+                // The raw views link to each other: a name on All questions opens
+                // that person's card on People; a Q tag on a person's card opens
+                // that question on All questions.
+                // All questions filter: the query is folded like the baked index
+                // (lowercase, punctuation as spaces), so "agents.md" finds "AGENTS.md".
+                matches(index) {
+                    const q = this.searchQuery.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+                    return !q || index.includes(q);
+                },
+                reveal(event, key) {
+                    setTimeout(() => window.dispatchEvent(new CustomEvent(event, { detail: key })));
+                },
+                showPerson(key) {
+                    this.searchQuery = '';
+                    this.go('people');
+                    this.reveal('open-person', key);
+                },
+                showQuestion(key) {
+                    this.searchQuery = '';
+                    this.go('questions');
+                    this.reveal('open-question', key);
                 }
             };
         }
@@ -204,6 +233,41 @@
             background: #F4F4F5; color: #3F3F46;
         }
         .opt-chip--deduced { background: white; border: 1px dashed #A1A1AA; color: #71717A; }
+        .opt-chip strong { font-weight: 700; color: var(--secondary); margin-left: 0.15rem; }
+
+        /* Raw views (All questions, People): every answer, unclipped */
+        [data-question-card], [data-person-card] { scroll-margin-top: 6rem; }
+        .raw-row {
+            display: flex; align-items: flex-start; gap: 0.75rem;
+            padding: 0.625rem 0.75rem; border-bottom: 1px solid #F4F4F5;
+        }
+        .raw-row:nth-child(odd) { background: #FAFAFA; }
+        .raw-row > .min-w-0 { padding-top: 0.25rem; }
+        .raw-person {
+            display: inline-flex; align-items: center; gap: 0.5rem; flex-shrink: 0;
+            width: 13rem; max-width: 40%; text-align: left; background: none; border: 0;
+            padding: 0; cursor: pointer;
+        }
+        .raw-person:hover span:last-child { color: var(--primary); text-decoration: underline; }
+        .raw-person:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+        .raw-text { font-size: 0.875rem; color: #3F3F46; white-space: pre-line; overflow-wrap: anywhere; }
+        .qtag--link { cursor: pointer; margin-top: 0.1rem; }
+        .qtag--link:hover { border-color: var(--primary); color: var(--primary); }
+        @media (max-width: 640px) {
+            .raw-row { flex-direction: column; gap: 0.375rem; }
+            .raw-person { width: auto; max-width: none; }
+        }
+
+        /* Back to the portal's list of every survey (shown only on the portal) */
+        .ds-backlink {
+            display: inline-flex; align-items: center; gap: 0.375rem; flex-shrink: 0;
+            padding: 0.375rem 0.75rem; border-radius: var(--radius-lg);
+            border: 1px solid var(--border); background: var(--background-base);
+            font-size: 0.875rem; font-weight: 600; color: var(--secondary); text-decoration: none;
+        }
+        .ds-backlink:hover { border-color: var(--primary); color: var(--primary); }
+        .ds-backlink svg { width: 1rem; height: 1rem; }
+        @media (max-width: 639px) { .ds-backlink { padding: 0.5rem; } }
         .ds-topbar {
             display: flex; align-items: center; justify-content: space-between; gap: 1rem;
             padding: 1rem 1.75rem; background: var(--background-base);
@@ -394,8 +458,10 @@
             border-radius: 8px;
             margin-bottom: 1rem;
         }
+        .search-toolbar { flex-wrap: wrap; }
         .search-toolbar input {
-            flex: 1;
+            flex: 1 1 12rem;
+            min-width: 0;
             border: 1px solid #E4E4E7;
             border-radius: 6px;
             padding: 0.5rem 0.75rem;
@@ -577,7 +643,7 @@
 </head>
 <body>
     <div x-data="dashboard()"
-         x-effect="if (activeTab !== 'people' && searchQuery !== '') searchQuery = ''"
+         x-effect="if (!['people', 'questions'].includes(activeTab) && searchQuery !== '') searchQuery = ''"
          class="ds-shell">
 
         <!-- DS Sidebar navigation -->
@@ -606,6 +672,13 @@
             <!-- Top bar -->
             <header class="ds-topbar">
                 <div class="flex items-center gap-3 min-w-0">
+                    <!-- Back to the portal's list of every survey. Hidden until the
+                         script below finds the Walrus portal (on surge or a local
+                         file, / is not the portal, so there is nowhere to go back to). -->
+                    <a id="walrus-portal-link" href="/" class="ds-backlink no-print" title="Back to all surveys on the Walrus portal" aria-label="All surveys" hidden>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+                        <span class="hidden sm:inline">All surveys</span>
+                    </a>
                     <!-- The sidebar (and its Walrus brand) is hidden below lg -->
                     <a href="/" title="All surveys" class="flex-shrink-0 lg:hidden"><span class="walrus-mark h-9 w-9" aria-hidden="true">{{WALRUS_LOGO_SVG}}</span></a>
                     <div class="min-w-0">
@@ -641,6 +714,13 @@
                     <button @click="$dispatch('expand-all')" title="Expand all cards">Expand All</button>
                     <button @click="$dispatch('collapse-all')" title="Collapse all cards">Collapse All</button>
                 </div>
+                <!-- All questions: filter answers by name or text + expand/collapse -->
+                <div x-show="activeTab === 'questions'" x-cloak class="search-toolbar no-print">
+                    <input type="text" x-model="searchQuery" placeholder="Filter answers by name or text..." aria-label="Filter answers by respondent name or answer text">
+                    <button x-show="searchQuery.length > 0" @click="searchQuery = ''" title="Clear filter">&times; Clear</button>
+                    <button @click="$dispatch('expand-all')" title="Expand all questions">Expand All</button>
+                    <button @click="$dispatch('collapse-all')" title="Collapse all questions">Collapse All</button>
+                </div>
                 <!-- Story chapters with cards: expand/collapse only (no search box) -->
                 <div x-show="['team', 'words', 'takes'].includes(activeTab)" x-cloak class="search-toolbar no-print" style="justify-content:flex-end">
                     <button @click="$dispatch('expand-all')" title="Expand all cards">Expand All</button>
@@ -651,6 +731,10 @@
                  is skipped — no nav item, no section). Each chapter is a run of
                  beats and ends with a "Next: {chapter} →" button. -->
             {{CHAPTER_SECTIONS}}
+
+            <!-- All questions (below the divider): every question in form order with
+                 every person's answer verbatim, rendered by build-dashboard.py -->
+            {{QUESTIONS_TAB}}
 
             <!-- People Tab -->
             <!--
@@ -705,7 +789,7 @@
                         <span class="w-3 h-3 bg-ssw-red rounded-full mr-2"></span>
                         Individual Respondent Profiles
                     </h2>
-                    <p class="text-sm text-ssw-gray-500 mb-6">Click any person to see all their responses. Search or sort above.</p>
+                    <p class="text-sm text-ssw-gray-500 mb-6">Click any person to see every question and their answer to it, blanks included. Click a question tag to see everyone's answer. Search or sort above.</p>
                     <div class="flex flex-col gap-3">
                         {{PEOPLE_CARDS}}
                     </div>
@@ -750,21 +834,27 @@
 
         // Profile-photo avatars fall back to initials if the SSW photo 404s.
         // Initials come from trusted data-initials (canonical respondent names).
+        function avatarFallback(img) {
+            if (!img.parentNode) return;
+            var ph = document.createElement('div');
+            ph.className = 'avatar-fallback';
+            ph.style.width = '100%';
+            ph.style.height = '100%';
+            ph.style.display = 'flex';
+            ph.style.alignItems = 'center';
+            ph.style.justifyContent = 'center';
+            ph.textContent = img.getAttribute('data-initials') || '';
+            img.replaceWith(ph);
+        }
         document.querySelectorAll('.js-avatar').forEach(function (img) {
-            function fallback() {
-                var ph = document.createElement('div');
-                ph.className = 'avatar-fallback';
-                ph.style.width = '100%';
-                ph.style.height = '100%';
-                ph.style.display = 'flex';
-                ph.style.alignItems = 'center';
-                ph.style.justifyContent = 'center';
-                ph.textContent = img.getAttribute('data-initials') || '';
-                img.replaceWith(ph);
-            }
-            img.addEventListener('error', fallback);
-            if (img.complete && img.naturalWidth === 0) fallback();
+            if (img.complete && img.naturalWidth === 0) avatarFallback(img);
         });
+        // Captured at the document, so faces added later (cards that render
+        // only when opened) fall back too. Image errors do not bubble.
+        document.addEventListener('error', function (e) {
+            var t = e.target;
+            if (t && t.classList && t.classList.contains('js-avatar')) avatarFallback(t);
+        }, true);
 
         {{CHART_SCRIPTS}}
     </script>
@@ -778,6 +868,8 @@
             .then(function (r) { return r.ok ? r.json() : null; })
             .then(function (me) {
                 if (!me || !me.email) return;
+                // Served by the portal: / is its list of every survey.
+                document.getElementById('walrus-portal-link').hidden = false;
                 document.getElementById('walrus-account-email').textContent = me.email;
                 var f = document.getElementById('walrus-account');
                 f.classList.remove('hidden'); f.classList.add('flex');

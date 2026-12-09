@@ -86,7 +86,7 @@ function shouldRecordRecap(env) {
 }
 
 // The result the Logic App reads back from survey-results/{RESULT_BLOB}.
-function buildResultPayload({ notificationType, surveyName, fileName, dashboardUrl, meta = {}, email = {}, error }) {
+function buildResultPayload({ notificationType, surveyName, fileName, dashboardUrl, meta = {}, email = {}, error, historyWarning }) {
   return {
     notificationType,
     surveyName,
@@ -98,6 +98,9 @@ function buildResultPayload({ notificationType, surveyName, fileName, dashboardU
     message: email.message || null,
     emailHtml: email.emailHtml || null,
     error: error || null,
+    // set when the week could not be stored or the cross-survey DB not rebuilt;
+    // the dashboard and email are unaffected
+    historyWarning: historyWarning || null,
   };
 }
 
@@ -163,6 +166,181 @@ function extractDeployedUrl(output) {
   return m ? m[1].trim() : null;
 }
 
+// ---------------------------------------------------------------------------
+// Cross-survey history: keep each week's structured data and rebuild walrus.db
+// ---------------------------------------------------------------------------
+// Blob layout (dashboard storage account):
+//   raw/{weekId}{.csv|.xlsx}                    the export as received (holds emails, job only)
+//   data/weeks/{weekId}/week.json               manifest
+//   data/weeks/{weekId}/consolidated.json       as built by build-consolidated.py
+//   data/weeks/{weekId}/analysis/{name}.json    agent outputs + context.json
+// weekId is the Logic App's date-prefixed file-name slug, so a re-run of the
+// same week overwrites the same paths and is never counted twice.
+
+const DATA_CONTAINER = 'data';
+const RAW_CONTAINER = 'raw';
+const HISTORY_TIMEOUT_MS = 15 * 60 * 1000;
+
+const CONTENT_TYPES = {
+  '.json': 'application/json',
+  '.csv': 'text/csv',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
+const ISO_DATE = /\d{4}-\d{2}-\d{2}/;
+
+// Only these agent outputs are kept. Anything else Claude leaves in analysis/
+// (scratch dumps of raw rows, say) could carry emails, so it is never stored.
+const ANALYSIS_FILES = ['context.json', 'quantitative.json', 'qualitative.json', 'red-flags.json', 'sentiment.json'];
+
+// Emails are never stored in data/ (only the sha256 personKey). The agents read
+// the raw file, so their JSON — and any address a respondent typed into an
+// answer — is scrubbed before upload.
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+function redactEmails(text) {
+  let count = 0;
+  const out = text.replace(EMAIL_RE, () => { count += 1; return '[email removed]'; });
+  return { text: out, count };
+}
+
+function weekManifest({ weekId, dashboardSlug, dashboardUrl, fileName, analysisDateDir, now = new Date() }) {
+  const fromId = String(weekId).match(ISO_DATE);
+  const fromDir = path.basename(String(analysisDateDir || '')).match(ISO_DATE);
+  const processedAt = now.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return {
+    version: 1,
+    weekId,
+    surveyDate: (fromId || fromDir || [processedAt.slice(0, 10)])[0],
+    dashboardSlug: dashboardSlug || null,
+    dashboardUrl: dashboardUrl || null,
+    fileName: fileName || null,
+    processedAt,
+  };
+}
+
+// Which local file goes to which blob. consolidated.json sits at the week root;
+// the allow-listed agent outputs go under analysis/.
+function weekBlobNames(weekId, rawPath, analysisDir) {
+  const root = `weeks/${weekId}`;
+  const jsons = fs.readdirSync(analysisDir)
+    .filter((f) => f === 'consolidated.json' || ANALYSIS_FILES.includes(f)).sort();
+  const data = [];
+  if (jsons.includes('consolidated.json')) {
+    data.push({ name: `${root}/consolidated.json`, file: path.join(analysisDir, 'consolidated.json') });
+  }
+  for (const f of jsons) {
+    if (f !== 'consolidated.json') data.push({ name: `${root}/analysis/${f}`, file: path.join(analysisDir, f) });
+  }
+  const raw = rawPath && fs.existsSync(rawPath)
+    ? { name: `${weekId}${path.extname(rawPath).toLowerCase()}`, file: rawPath }
+    : null;
+  return { raw, data, manifest: `${root}/week.json` };
+}
+
+function contentType(file) {
+  return CONTENT_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
+}
+
+// Upload the week. week.json goes last: a week is only "stored" (and picked up
+// by the warehouse rebuild) once everything it points at is in place.
+async function persistWeek({ dataContainer, rawContainer, weekId, rawPath, analysisDir, manifest, logger = console }) {
+  const names = weekBlobNames(weekId, rawPath, analysisDir);
+  if (!names.data.some((d) => d.name.endsWith('/consolidated.json'))) {
+    throw new Error(`no consolidated.json in ${analysisDir}`);
+  }
+  if (names.raw) {
+    await rawContainer.getBlockBlobClient(names.raw.name).uploadFile(names.raw.file, {
+      blobHTTPHeaders: { blobContentType: contentType(names.raw.file) },
+    });
+  }
+  let removed = 0;
+  for (const d of names.data) {
+    const { text, count } = redactEmails(fs.readFileSync(d.file, 'utf8'));
+    removed += count;
+    await dataContainer.getBlockBlobClient(d.name).upload(text, Buffer.byteLength(text), {
+      blobHTTPHeaders: { blobContentType: 'application/json' },
+    });
+  }
+  if (removed) logger.warn(`[history] removed ${removed} email address(es) from week ${weekId} before storing it`);
+  const body = JSON.stringify(manifest, null, 2);
+  await dataContainer.getBlockBlobClient(names.manifest).upload(body, Buffer.byteLength(body), {
+    blobHTTPHeaders: { blobContentType: 'application/json' },
+  });
+  return [names.raw && `raw/${names.raw.name}`, ...names.data.map((d) => `data/${d.name}`), `data/${names.manifest}`]
+    .filter(Boolean);
+}
+
+// The newest surveys/{slug}/{date}/analysis that holds a consolidated.json.
+function findAnalysisDir(slug, root = process.cwd()) {
+  const base = path.join(root, 'surveys', slug);
+  if (!fs.existsSync(base)) return null;
+  const dated = fs.readdirSync(base).sort().reverse();
+  for (const d of dated) {
+    const dir = path.join(base, d, 'analysis');
+    if (fs.existsSync(path.join(dir, 'consolidated.json'))) return dir;
+  }
+  return null;
+}
+
+// Fallback when the folder isn't named after the slug: the job's container is
+// fresh each run, so the most recently written consolidated.json is this run's.
+function newestAnalysisDir(root = process.cwd()) {
+  const base = path.join(root, 'surveys');
+  if (!fs.existsSync(base)) return null;
+  let best = null;
+  for (const slug of fs.readdirSync(base)) {
+    const slugDir = path.join(base, slug);
+    if (!fs.statSync(slugDir).isDirectory()) continue;
+    for (const d of fs.readdirSync(slugDir)) {
+      const f = path.join(slugDir, d, 'analysis', 'consolidated.json');
+      if (!fs.existsSync(f)) continue;
+      const mtime = fs.statSync(f).mtimeMs;
+      if (!best || mtime > best.mtime) best = { dir: path.dirname(f), mtime };
+    }
+  }
+  return best && best.dir;
+}
+
+function withTimeout(promise, ms, what) {
+  let timer;
+  const cap = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} timed out after ${Math.round(ms / 1000)}s`)), ms);
+  });
+  return Promise.race([promise, cap]).finally(() => clearTimeout(timer));
+}
+
+// Store the week, then rebuild walrus.db. Best-effort and time-capped: returns a
+// warning string for the result payload, never throws — the dashboard has
+// already shipped and the email must still go. `rebuild` is null when the
+// warehouse builder (scripts/rebuild-warehouse.js) isn't installed.
+async function recordHistory({ persist, rebuild, timeoutMs = HISTORY_TIMEOUT_MS, logger = console }) {
+  const steps = (async () => {
+    try {
+      await persist();
+    } catch (err) {
+      throw new Error(`Could not store the week: ${err.message}`);
+    }
+    if (!rebuild) {
+      logger.log('[history] scripts/rebuild-warehouse.js not present — walrus.db not rebuilt');
+      return;
+    }
+    let res;
+    try {
+      res = await rebuild();
+    } catch (err) {
+      throw new Error(`Could not rebuild walrus.db: ${err.message}`);
+    }
+    if (res && res.ok === false) throw new Error(`Could not rebuild walrus.db: ${res.reason || 'unknown reason'}`);
+  })();
+  try {
+    await withTimeout(steps, timeoutMs, 'History step');
+    return null;
+  } catch (err) {
+    logger.warn(`[history] ${err.message}`);
+    return err.message;
+  }
+}
+
 module.exports = {
   loadConsolidatedMeta,
   buildEmail,
@@ -176,4 +354,16 @@ module.exports = {
   noDashboardError,
   formatRunUsage,
   RESULTS_CONTAINER,
+  DATA_CONTAINER,
+  RAW_CONTAINER,
+  HISTORY_TIMEOUT_MS,
+  weekManifest,
+  weekBlobNames,
+  persistWeek,
+  findAnalysisDir,
+  newestAnalysisDir,
+  redactEmails,
+  ANALYSIS_FILES,
+  withTimeout,
+  recordHistory,
 };

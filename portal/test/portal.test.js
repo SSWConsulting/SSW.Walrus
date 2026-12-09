@@ -6,6 +6,8 @@ import { randomBytes } from 'node:crypto';
 import { createHandler } from '../src/app.js';
 import { blobName, isSswStaff, loadConfig, safeReturnTo } from '../src/config.js';
 import { seal } from '../src/session.js';
+import { pageRoutes } from '../src/pages/index.js';
+import { notBuiltYet } from '../src/pages/stub.js';
 
 const KEY = randomBytes(32);
 const config = {
@@ -272,3 +274,66 @@ test('helpers keep paths and return targets inside the portal', () => {
   assert.equal(safeReturnTo('/ai-cli-tools/?a=1'), '/ai-cli-tools/?a=1');
   assert.equal(isSswStaff(staff), true);
 });
+
+// --- Cross-survey page seams (the warehouse contract) ---
+
+test('cross-survey pages need a session', () => withServer({}, async (port) => {
+  for (const path of ['/people', '/people/ava-nguyen', '/compare', '/rules/ai-cli-tools', '/insights', '/api/history/ai-cli-tools']) {
+    const res = await call(port, path);
+    assert.equal(res.status, 302, path);
+  }
+}));
+
+test('a page that is not built yet answers 501', async () => {
+  const out = await notBuiltYet('Example')();
+  assert.equal(out.status, 501);
+  assert.match(out.html, /Example page is not built yet/);
+});
+
+test('page routes receive the warehouse database and can answer JSON', async () => {
+  const seen = [];
+  pageRoutes.unshift({ name: 'probe', match: (p) => (p === '/probe-route' ? {} : null), handle: async ({ db }) => { seen.push(db); return { status: 200, json: { ok: true } }; } });
+  try {
+    await withServer({ warehouse: { get: async () => 'the-db' } }, async (port) => {
+      const res = await call(port, '/probe-route', { headers: { cookie: sessionCookie() } });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers['content-type'], 'application/json; charset=utf-8');
+      assert.deepEqual(JSON.parse(res.body), { ok: true });
+    });
+  } finally {
+    pageRoutes.shift();
+  }
+  assert.deepEqual(seen, ['the-db']);
+});
+
+test('/assets/portal-pages.css is public', () => withServer({}, async (port) => {
+  const res = await call(port, '/assets/portal-pages.css');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['content-type'], 'text/css; charset=utf-8');
+}));
+
+test('/assets cannot escape the assets folder', () => withServer({}, async (port) => {
+  for (const path of ['/assets/../src/app.js', '/assets/%2e%2e/src/app.js', '/assets/missing.css', '/assets/x.html']) {
+    const res = await call(port, path);
+    assert.notEqual(res.status, 200, path);
+    assert.doesNotMatch(res.body, /createHandler/, path);
+  }
+}));
+
+test('page CSP allows SSW.People photos and only same-origin scripts', () => withServer({}, async (port) => {
+  const res = await call(port, '/', { headers: { cookie: sessionCookie() } });
+  assert.match(res.headers['content-security-policy'], /img-src 'self' https:\/\/raw\.githubusercontent\.com/);
+  assert.match(res.headers['content-security-policy'], /script-src 'self'/);
+}));
+
+test('config reads the data container and refuses $web', () => {
+  const base = { PORTAL_ORIGIN: 'https://walrus.example.com', DASHBOARD_STORAGE_ACCOUNT: 'sawalrustestweb', PORTAL_SESSION_KEY: KEY.toString('base64') };
+  assert.equal(loadConfig(base).dataContainer, 'data');
+  assert.equal(loadConfig({ ...base, DATA_CONTAINER: 'history' }).dataContainer, 'history');
+  assert.throws(() => loadConfig({ ...base, DATA_CONTAINER: '$web' }), /private container/);
+});
+
+test('signed-in pages show the section nav', () => withServer({}, async (port) => {
+  const res = await call(port, '/', { headers: { cookie: sessionCookie() } });
+  for (const href of ['/people', '/compare', '/rules', '/insights']) assert.match(res.body, new RegExp(`href="${href}"`));
+}));

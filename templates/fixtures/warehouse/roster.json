@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "fetchedAt": "2026-12-01T00:20:00Z",
+  "people": {
+    "79afa8414477dedc4e3e122ee53cc9bfa1bbbaa2cd97f227c581dc027077f997": {
+      "office": "Sydney",
+      "role": "Developers",
+      "jobTitle": "Senior Software Engineer",
+      "sswPeopleSlug": "ava-nguyen"
+    },
+    "2ec0798d88b2bb472004cf7b603838568bcb82dfe8e55a0b8a42f4d89ed8750b": {
+      "office": "Brisbane",
+      "role": "Developers",
+      "jobTitle": "Software Engineer",
+      "sswPeopleSlug": "ben-carter"
+    },
+    "75a9dc7a356f6dfc1634317a225245f08de54b5c850da37e805a1e2bf4ada173": {
+      "office": "Melbourne",
+      "role": "Designers",
+      "jobTitle": "UX Designer",
+      "sswPeopleSlug": "chloe-patel"
+    },
+    "84ccb54bb23d01e122ab0d7f4953536eb23a9e078974231397ee17d014e41814": {
+      "office": "Sydney",
+      "role": "Unknown",
+      "jobTitle": "Solution Architect",
+      "sswPeopleSlug": "dan-wright"
+    }
+  }
+}

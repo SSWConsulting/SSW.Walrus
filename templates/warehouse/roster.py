@@ -1,0 +1,214 @@
+"""Office / role / job title per respondent, from the public SSW.People site. No directory access.
+
+The SSW.People site is a Gatsby build. Its people index page-data lists the static-query hashes;
+one of them (the hash changes on every site rebuild) holds:
+
+    data.allCRMData.nodes[]   {id, fullName, location, role, jobTitle, isActive, ...}
+    data.people.nodes[]       {frontmatter: {id}, parent: {name: "First-Last"}}  (profile folder)
+
+and each profile's own page-data carries result.pageContext.data.dataCRM.emailAddress.
+
+Respondents are joined by email first: for each respondent not already in the previous roster,
+the profiles that could be them by name (the ssw_people.py match, the same full name, or the same
+last name) are fetched and their email hashed and compared with the personKey. When no page
+confirms an email, the plain ssw_people.py name match is used — unless that profile's page shows
+a different email (someone else), or the match is on last name alone and that person is not
+current staff. "name:" keys (no email) go straight to the
+name match.
+
+Only office, role ("Unknown" when empty), jobTitle and sswPeopleSlug are kept. The feed also
+carries billing rates, emails and social links; none of it is ever written. If the site cannot be
+read, the previous roster.json is kept as is.
+"""
+import hashlib
+import json
+import re
+import sys
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import ssw_people  # noqa: E402
+
+from .build import load_weeks, normalise_name, resolve_identities, _respondents  # noqa: E402
+
+PAGE_DATA = "https://www.ssw.com.au/people/page-data"
+INDEX_URL = f"{PAGE_DATA}/index/page-data.json"
+TIMEOUT = 20
+
+
+class RosterUnavailable(Exception):
+    pass
+
+
+def log(msg):
+    sys.stderr.write(f"[fetch-roster] {msg}\n")
+
+
+def _get_json(opener, url):
+    req = urllib.request.Request(url, headers={"User-Agent": "ssw-walrus", "Accept": "application/json"})
+    with opener(req, timeout=TIMEOUT) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def find_crm_data(opener):
+    """The static-query `data` object that carries allCRMData.nodes."""
+    try:
+        hashes = _get_json(opener, INDEX_URL).get("staticQueryHashes") or []
+    except Exception as e:  # noqa: BLE001
+        raise RosterUnavailable(f"could not read the people index ({e})") from e
+    for h in hashes:
+        if not re.fullmatch(r"\d+", str(h)):
+            continue
+        try:
+            data = _get_json(opener, f"{PAGE_DATA}/sq/d/{h}.json").get("data") or {}
+        except Exception:  # noqa: BLE001 — other queries may 404; keep looking
+            continue
+        if isinstance((data.get("allCRMData") or {}).get("nodes"), list):
+            return data
+    raise RosterUnavailable("no static query with allCRMData.nodes")
+
+
+def _email_key(email):
+    return hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()
+
+
+class _Site:
+    """The CRM nodes, indexed by profile folder (e.g. "Alex-Jones")."""
+
+    def __init__(self, data):
+        nodes = [n for n in data["allCRMData"]["nodes"] if isinstance(n, dict) and n.get("id")]
+        folders_by_id = {}
+        for p in ((data.get("people") or {}).get("nodes") or []):
+            pid = ((p or {}).get("frontmatter") or {}).get("id")
+            folder = ((p or {}).get("parent") or {}).get("name")
+            if pid and folder:
+                folders_by_id.setdefault(pid, []).append(folder)
+        self.node_by_folder = {}
+        for n in nodes:
+            folders = folders_by_id.get(n["id"])
+            if folders:
+                # "Adam-Cogan" over "Adam-Cogan-Chinese": the plain folder is the profile
+                folder = sorted(folders, key=lambda f: (f.count("-"), len(f), f))[0]
+            else:  # no profile page; the folder name is the full name, hyphenated
+                folder = re.sub(r"\s+", "-", str(n.get("fullName") or "").strip())
+            if folder and folder not in self.node_by_folder:
+                self.node_by_folder[folder] = n
+        self.folders = sorted(self.node_by_folder)
+        self.has_page = {f for fs in folders_by_id.values() for f in fs}
+
+    def by_slug(self, slug):
+        for f in self.folders:
+            if f.lower() == (slug or "").lower():
+                return f
+        return None
+
+    def candidates(self, name):
+        resolved = ssw_people.resolve_slug(name, self.folders)
+        norm = normalise_name(name)
+        last = norm.split(" ")[-1] if norm else ""
+        out = [resolved] if resolved else []
+        out += [f for f in self.folders if normalise_name(self.node_by_folder[f].get("fullName")) == norm]
+        out += [f for f in self.folders if last and f.lower().split("-")[-1] == last]
+        return list(dict.fromkeys(out)), resolved
+
+    def name_match_ok(self, name, folder):
+        """ssw_people.resolve_slug also accepts a unique last name alone (nicknames: Tom for
+        Thomas). Take that looser match only for a current staff member, so a respondent is never
+        given the office of a past employee who merely shared their surname."""
+        n = self.node_by_folder[folder]
+        same_name = normalise_name(n.get("fullName")) == normalise_name(name) or \
+            folder.lower() == normalise_name(name).replace(" ", "-")
+        return same_name or bool(n.get("isActive"))
+
+    def entry(self, folder):
+        n = self.node_by_folder[folder]
+        return {
+            "office": str(n.get("location") or "").strip() or None,
+            "role": str(n.get("role") or "").strip() or "Unknown",
+            "jobTitle": str(n.get("jobTitle") or "").strip() or None,
+            "sswPeopleSlug": folder.lower(),
+        }
+
+
+def _respondent_keys(data_dir):
+    """{final personKey: newest display name}, with name: keys merged the way the build merges them."""
+    weeks, _ = load_weeks(data_dir)
+    alias = resolve_identities(weeks)
+    out = {}
+    for _, cons in weeks:
+        for name, pk, _ in _respondents(cons):
+            out[alias.get(pk, pk)] = name
+    return out
+
+
+def _load_previous(path):
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(doc, dict) and isinstance(doc.get("people"), dict):
+            return doc
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def fetch_roster(data_dir, opener=urllib.request.urlopen, now=None):
+    data_dir = Path(data_dir)
+    path = data_dir / "roster.json"
+    previous = _load_previous(path)
+    try:
+        site = _Site(find_crm_data(opener))
+    except RosterUnavailable as e:
+        log(f"WARNING: {e}; keeping the previous roster")
+        return previous or {"version": 1, "fetchedAt": None, "people": {}}
+
+    emails = {}  # folder -> email key | None (page unreadable or no email)
+
+    def email_of(folder):
+        if folder not in emails:
+            emails[folder] = None
+            if folder in site.has_page:
+                try:
+                    page = _get_json(opener, f"{PAGE_DATA}/{folder.lower()}/page-data.json")
+                    email = (((page.get("result") or {}).get("pageContext") or {}).get("data") or {}) \
+                        .get("dataCRM", {}).get("emailAddress")
+                    emails[folder] = _email_key(email) if isinstance(email, str) and email.strip() else None
+                except Exception:  # noqa: BLE001 — treat as unconfirmed
+                    pass
+        return emails[folder]
+
+    prev_people = (previous or {}).get("people") or {}
+    people, matched = {}, {"email": 0, "name": 0, "kept": 0}
+    for pk, name in sorted(_respondent_keys(data_dir).items()):
+        if pk in prev_people:
+            folder = site.by_slug(prev_people[pk].get("sswPeopleSlug"))
+            people[pk] = site.entry(folder) if folder else prev_people[pk]
+            matched["kept"] += 1
+            continue
+        candidates, resolved = site.candidates(name)
+        found, rejected = None, set()
+        if not pk.startswith("name:"):
+            for f in candidates:
+                e = email_of(f)
+                if e == pk:
+                    found = f
+                    matched["email"] += 1
+                    break
+                if e is not None:
+                    rejected.add(f)
+        if not found and resolved and resolved not in rejected and site.name_match_ok(name, resolved):
+            found = resolved
+            matched["name"] += 1
+        if found:
+            people[pk] = site.entry(found)
+
+    doc = {"version": 1,
+           "fetchedAt": now() if now else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "people": people}
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    log(f"roster: {len(people)} people ({matched['email']} by email, {matched['name']} by name, "
+        f"{matched['kept']} kept from the last roster)")
+    return doc

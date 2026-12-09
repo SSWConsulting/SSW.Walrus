@@ -94,14 +94,38 @@ jobs:
 
       # A missing portal-session-key secret or a bad setting stops the app at startup, so a
       # signed-out request must reach the sign-in redirect, not only the health check.
+      # The portal has its own identity, whose Key Vault and blob roles are granted in the same
+      # deployment. App Service resolves Key Vault references at start-up, so on the first deploy
+      # the secret can come up empty before the role has propagated: restart once and try again.
       - name: Check Walrus portal
         run: |
-          for attempt in $(seq 1 30); do
-            location=$(curl -s -o /dev/null -w '%{redirect_url}' "$PORTAL_ORIGIN/" || true)
-            if [[ "$location" == "$PORTAL_ORIGIN/auth/login"* ]]; then
-              echo "Portal answers: / -> $location"; exit 0
-            fi
-            sleep 10
-          done
+          answers() {
+            for attempt in $(seq 1 "$1"); do
+              location=$(curl -s -o /dev/null -w '%{redirect_url}' "$PORTAL_ORIGIN/" || true)
+              if [[ "$location" == "$PORTAL_ORIGIN/auth/login"* ]]; then
+                echo "Portal answers: / -> $location"; return 0
+              fi
+              sleep 10
+            done
+            return 1
+          }
+          answers 18 && exit 0
+          echo "::warning::Portal not answering yet; restarting it so it re-reads its Key Vault references"
+          az webapp restart --resource-group "$AZURE_RESOURCE_GROUP" --name "$PORTAL_APP"
+          answers 30 && exit 0
           echo "::error::$PORTAL_ORIGIN/ did not redirect to sign-in. Check the portal-session-key Key Vault secret and the app logs."
           exit 1
+
+      # "Updates carry through": every stored week's dashboard is re-rendered from its
+      # consolidated.json (data/weeks/{weekId}/) with the renderer in this commit, and only
+      # its index.html re-uploaded, so template changes reach past dashboards. Code only, no
+      # AI. Fails the run only when every week failed; with no stored weeks it does nothing.
+      - name: Re-render stored dashboards
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          KEY=$(az storage account keys list -n "$DASHBOARD_ACCOUNT" -g "$AZURE_RESOURCE_GROUP" --query "[0].value" -o tsv)
+          echo "::add-mask::$KEY"
+          DASHBOARD_STORAGE_KEY="$KEY" node scripts/rerender-dashboards.js --account "$DASHBOARD_ACCOUNT" 2>&1 \
+            | tee "$RUNNER_TEMP/rerender.txt"
+          { echo '```'; cat "$RUNNER_TEMP/rerender.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

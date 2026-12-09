@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "answers": {
+    "2026-05-02-ctf-ai-cli-tools/qt1/79afa8414477dedc4e3e122ee53cc9bfa1bbbaa2cd97f227c581dc027077f997": [
+      "Claude Code",
+      "Bicep"
+    ],
+    "2026-08-14-ctf-dotnet-aspire/qt1/ed6dfc2d38a334ee7e40c0bf4ff973545cca86ec5e42a098bdd91b742f773739": [
+      "Bicep"
+    ],
+    "2026-11-27-ctf-ai-cli-tools/qt1/e14b16e731ccdb1a29d79b9a77c65752cdafaa15cde6f4f984ca184fbd387a09": [
+      "Gemini CLI"
+    ],
+    "2026-05-02-ctf-ai-cli-tools/qt1/name:eve moreau": [
+      "IDE Chat"
+    ]
+  },
+  "weekTopics": {
+    "2026-05-02-ctf-ai-cli-tools": [
+      "AI CLI tools",
+      "Claude Code"
+    ],
+    "2026-08-14-ctf-dotnet-aspire": [
+      ".NET Aspire"
+    ],
+    "2026-11-27-ctf-ai-cli-tools": [
+      "AI CLI tools",
+      "Claude Code"
+    ]
+  }
+}

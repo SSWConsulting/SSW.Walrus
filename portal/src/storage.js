@@ -1,12 +1,20 @@
 import { BlobServiceClient } from '@azure/storage-blob';
 import { DefaultAzureCredential, ManagedIdentityCredential } from '@azure/identity';
 
-export function createReports(config) {
+function blobService(config) {
   const credential = process.env.AZURE_CLIENT_ID
     ? new ManagedIdentityCredential({ clientId: process.env.AZURE_CLIENT_ID })
     : new DefaultAzureCredential();
-  const service = new BlobServiceClient(`https://${config.account}.blob.core.windows.net`, credential);
-  return service.getContainerClient(config.container);
+  return new BlobServiceClient(`https://${config.account}.blob.core.windows.net`, credential);
+}
+
+export function createReports(config) {
+  return blobService(config).getContainerClient(config.container);
+}
+
+// The private container holding walrus.db and each week's stored data.
+export function createData(config) {
+  return blobService(config).getContainerClient(config.dataContainer);
 }
 
 function metadataText(value) {

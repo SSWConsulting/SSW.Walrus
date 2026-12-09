@@ -36,6 +36,18 @@ def inline_svg(name):
         return ""
 
 
+def history_script():
+    """templates/assets/walrus-history.js, inlined so the dashboard stays one
+    self-contained file. "</" is split so the source can never close the
+    <script> tag it sits in."""
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "walrus-history.js")
+    try:
+        with open(p, encoding="utf-8") as f:
+            return f.read().strip().replace("</", "<\\/")
+    except OSError:
+        return ""
+
+
 def logo_data_uri(name="ssw-logo.png"):
     """Inline a logo from templates/assets as a base64 data URI (self-contained HTML)."""
     p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", name)
@@ -90,13 +102,40 @@ def avatar_html(name, photo_url, px=36):
     """
     ini = esc(initials(name))
     box = f'width:{px}px;height:{px}px'
+    person = f' data-person="{esc(name)}"' if name else ""
     if photo_url:
         return (
-            f'<div class="avatar" style="{box}">'
+            f'<div class="avatar"{person} style="{box}">'
             f'<img class="avatar-img js-avatar" data-initials="{ini}" loading="lazy" '
             f'src="{esc(photo_url)}" alt="{esc(name)}"></div>'
         )
-    return f'<div class="avatar avatar-fallback" style="{box}">{ini}</div>'
+    return f'<div class="avatar avatar-fallback"{person} style="{box}">{ini}</div>'
+
+
+def person_name(name, cls=""):
+    """A respondent's name, marked so walrus-history.js can link it to their
+    portal person page. Plain text wherever that script finds no history."""
+    if not name:
+        return ""
+    klass = f' class="{cls}"' if cls else ""
+    return f'<span{klass} data-person="{esc(name)}">{esc(name)}</span>'
+
+
+def history_slots(qs, slotted=None):
+    """One hidden "Last time we asked" slot per question; walrus-history.js
+    fills and shows it only when the portal's /api/history answers. `slotted`
+    (a set shared across one render) keeps a question to one slot per page
+    when two beats cover it. data-qnum tags the slot with this week's Qn."""
+    out = []
+    for q in qs:
+        qid = q.get("id")
+        if not qid or (slotted is not None and qid in slotted):
+            continue
+        if slotted is not None:
+            slotted.add(qid)
+        out.append(f'<div class="walrus-history" data-qid="{esc(qid)}" '
+                   f'data-qnum="{esc(q.get("number") or "")}" hidden></div>')
+    return "".join(out)
 
 
 def paginated_responses(items, render_item, noun="responses"):
@@ -147,7 +186,7 @@ def render_standouts(standouts, photos=None):
             '<div class="standout-card mb-4">'
             '<div class="flex items-center gap-3 mb-2 flex-wrap">'
             f'{avatar_html(name, photos.get(name), 32)}'
-            f'<span class="font-semibold text-ssw-charcoal">{esc(name)}</span>'
+            f'{person_name(name, "font-semibold text-ssw-charcoal")}'
             f'{qtag(s.get("qnum"))}</div>'
             f'<p class="text-sm text-ssw-red-700 mb-2">{esc(why)}</p>'
             f'<blockquote class="quote-block text-lg">&ldquo;{esc(resp)}&rdquo;</blockquote>'
@@ -211,7 +250,7 @@ def _card_title(q):
 def _rating_response_item(r):
     return (
         '<div class="response-item flex items-center justify-between gap-3">'
-        f'<span class="text-ssw-charcoal">{esc(r.get("respondent"))}</span>'
+        f'{person_name(r.get("respondent"), "text-ssw-charcoal") or "<span></span>"}'
         f'<span class="font-bold text-ssw-charcoal">{esc(r.get("value"))}</span></div>'
     )
 
@@ -219,7 +258,7 @@ def _rating_response_item(r):
 def _text_response_item(r):
     return (
         '<div class="response-item">'
-        f'<p class="font-semibold text-ssw-charcoal text-xs mb-0.5">{esc(r.get("respondent"))}</p>'
+        f'<p class="font-semibold text-ssw-charcoal text-xs mb-0.5">{person_name(r.get("respondent"))}</p>'
         f'<p class="text-ssw-gray-600">{esc(r.get("text") or r.get("value"))}</p></div>'
     )
 
@@ -519,7 +558,7 @@ def render_people_cards(people):
             '<div class="flex items-center gap-3 flex-1">'
             f'{avatar_html(name, p.get("photoUrl"), 36)}'
             '<div class="flex-1">'
-            f'<p class="font-semibold text-ssw-charcoal">{esc(name)}</p>'
+            f'<p class="font-semibold text-ssw-charcoal">{person_name(name)}</p>'
             '<div class="flex items-center gap-3 mt-1 flex-wrap">'
             f'<span class="text-xs text-ssw-gray-500">Avg: {esc(avg_label)}</span>'
             f'<span class="text-xs text-ssw-gray-500">{esc(rc)} responses</span>'
@@ -652,7 +691,7 @@ def _blocker_person_card(p):
         f'<div class="{bg} border-l-4 {border} rounded-r-lg p-4">'
         '<div class="flex items-center gap-3 mb-2 flex-wrap">'
         + avatar_html(p.get("respondent"), p.get("photoUrl"), px=32)
-        + f'<span class="font-semibold text-ssw-charcoal">{esc(p.get("respondent"))}</span>'
+        + person_name(p.get("respondent"), "font-semibold text-ssw-charcoal")
         + badge_html
         + '<span class="text-xs text-ssw-gray-500 ml-auto">Blocked by '
         f'<strong class="text-ssw-charcoal">{esc(p.get("blockedBy"))}</strong></span>'
@@ -698,7 +737,7 @@ def render_blockers_tab(b):
     if b.get("needsReview"):
         items = "".join(
             '<div class="bg-white rounded-lg p-3 mb-2 border border-ssw-gray-200">'
-            f'<p class="font-semibold text-ssw-charcoal text-sm">{esc(r.get("respondent"))}</p>'
+            f'<p class="font-semibold text-ssw-charcoal text-sm">{person_name(r.get("respondent"))}</p>'
             f'<p class="text-sm text-ssw-charcoal">{esc(r.get("answer"))}</p>'
             + (f'<p class="text-sm text-ssw-gray-600 mt-1">{esc(r.get("detail"))}</p>'
                if r.get("detail") else "")
@@ -997,7 +1036,7 @@ def _quote_html(q, photos, size="text-base"):
         f'{avatar_html(name, photos.get(name), 36)}'
         '<div class="flex-1 min-w-0">'
         f'<blockquote class="quote-block {size}">&ldquo;{esc(q.get("text"))}&rdquo;</blockquote>'
-        f'<p class="quote-attribution flex items-center gap-2">— {esc(name)} {qtag(q.get("qnum"))}</p>'
+        f'<p class="quote-attribution flex items-center gap-2">— {person_name(name)} {qtag(q.get("qnum"))}</p>'
         '</div></div>'
     )
 
@@ -1067,7 +1106,7 @@ def _see_all(cards, label="See all answers"):
     )
 
 
-def render_beat(beat, qmap, photos, quiet=False):
+def render_beat(beat, qmap, photos, quiet=False, slotted=None):
     qs = [qmap[i] for i in beat.get("qids") or [] if i in qmap]
     tags = "".join(qtag(q.get("number")) for q in qs)
     quotes = (beat.get("quotes") or [])[:2]
@@ -1077,6 +1116,7 @@ def render_beat(beat, qmap, photos, quiet=False):
         f'<div class="flex items-center gap-2 mb-2">{tags}</div>'
         f'<h3 class="{size} font-bold text-ssw-charcoal mb-4">{esc(beat.get("headline"))}</h3>'
         + (f'<div class="max-w-2xl">{render_beat_chart(qs[0])}</div>' if qs else "")
+        + history_slots(qs, slotted)
         + (f'<div class="space-y-4 mt-5">{"".join(_quote_html(q, photos) for q in quotes)}</div>' if quotes else "")
         + _see_all([_question_card(q) for q in qs])
         + '</article>'
@@ -1107,7 +1147,7 @@ def _is_content_rating(q):
     return q.get("kind") == "rating" and bool(_CONTENT_RATING_RE.search(q.get("text", "")))
 
 
-def render_content_ratings(qs):
+def render_content_ratings(qs, slotted=None):
     """The rule + video ratings: last in Chapter 2, small and quiet."""
     if not qs:
         return ""
@@ -1125,7 +1165,7 @@ def render_content_ratings(qs):
     return (
         '<article class="ssw-card beat--quiet p-6 mb-6">'
         '<h3 class="text-base font-semibold text-ssw-gray-600 mb-2">How the rule and video landed</h3>'
-        + "".join(rows) + _see_all([_question_card(q) for q in qs]) + '</article>'
+        + "".join(rows) + history_slots(qs, slotted) + _see_all([_question_card(q) for q in qs]) + '</article>'
     )
 
 
@@ -1167,12 +1207,13 @@ def render_team_chapter(c):
     beats += [{"headline": q.get("insight") or q.get("commentary") or q.get("text"), "qids": [q.get("id")],
                "quotes": []}
               for q in uncovered if q not in all_na]
+    slotted = set()
     return (
         _chapter_heading("team", "The structured answers, biggest finding first.")
         + render_focus_summary(c.get("focusSummary"))
-        + "".join(render_beat(b, qmap, photos) for b in beats)
+        + "".join(render_beat(b, qmap, photos, slotted=slotted) for b in beats)
         + render_all_na(all_na)
-        + render_content_ratings(content)
+        + render_content_ratings(content, slotted)
         + render_stance(c.get("sentimentOverview"))
     )
 
@@ -1350,6 +1391,7 @@ def main():
         "{{PEOPLE_CARDS}}": render_people_cards(c.get("people")),
         "{{BLOCKERS_TAB}}": render_blockers_tab(c.get("blockers")),
         "{{CHART_SCRIPTS}}": render_chart_scripts(c),
+        "{{HISTORY_SCRIPT}}": history_script(),
         "{{GENERATED_AT}}": esc(f"Generated from {meta.get('responseCount', 0)} responses"),
     }
 

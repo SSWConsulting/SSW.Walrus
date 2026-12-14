@@ -91,6 +91,7 @@
     "Accepted": {
       "type": "Response",
       "kind": "Http",
+      "operationOptions": "Asynchronous",
       "inputs": {
         "statusCode": 200,
         "body": {

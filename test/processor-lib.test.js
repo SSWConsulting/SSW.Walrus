@@ -424,7 +424,7 @@ test('test_each_blocker_gets_only_the_people_they_block', () => {
   assert.ok(!by.Adam.html.includes('Sam Lee'), 'nobody sees blocks about someone else');
 
   assert.equal(by['Erin Fox'].subject, 'Blocked by Erin Fox');
-  assert.deepEqual(by['Erin Fox'].to, [{ emailAddress: { address: 'erin@example.com' } }]);
+  assert.deepEqual(by['Erin Fox'].to, ['erin@example.com']);
   assert.ok(by['Erin Fox'].html.includes('Sam Lee') && by['Erin Fox'].html.includes('Ali Khan'));
   assert.ok(!by['Erin Fox'].html.includes('Jo Bloggs'));
   assert.ok(by['Dev Patel'].html.includes('Ali Khan') && !by['Dev Patel'].html.includes('Sam Lee'));

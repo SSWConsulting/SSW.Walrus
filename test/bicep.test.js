@@ -158,18 +158,3 @@ test('the portal check restarts the app once when the new identity\'s roles have
   assert.match(check, /az webapp restart --resource-group "\$AZURE_RESOURCE_GROUP" --name "\$PORTAL_APP"/);
   assert.ok(check.indexOf('az webapp restart') < check.indexOf('::error::'), 'restart before giving up');
 });
-
-test('test_only_the_logic_app_holds_the_mail_identity', { skip: !hasAz && 'az CLI not installed' }, () => {
-  const out = spawnSync('az', ['bicep', 'build', '--file', path.join(infra, 'main.bicep'), '--stdout'], { encoding: 'utf8' });
-  assert.equal(out.status, 0, out.stderr);
-  const text = out.stdout;
-  const resources = Object.values(JSON.parse(text).resources);
-  const module = (prefix) => resources.find((r) => r.name && String(r.name).includes(`'${prefix}-{0}'`));
-
-  assert.ok(module('provision-mail-identity'), 'the Logic App needs its own mail identity');
-  assert.match(JSON.stringify(module('provision-logic-app').properties.parameters.mailIdentityId), /reference\('mailIdentity'\)/);
-  for (const other of ['provision-container-app', 'provision-portal']) {
-    assert.doesNotMatch(JSON.stringify(module(other)), /'mailIdentity'/, `${other} must not get the mail identity`);
-  }
-  assert.doesNotMatch(text, /office365/, 'no Outlook connection: it sends as the person who authorised it');
-});

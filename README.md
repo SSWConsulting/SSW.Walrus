@@ -114,10 +114,8 @@ sweeps a SharePoint folder for new survey files, hands each one to an Azure
 Container App Job running the Claude Code CLI, waits for it, and emails the
 deployed dashboard link.
 
-SharePoint goes through the Logic App's managed connector (authorised once). Email
-goes through Microsoft Graph from a shared mailbox, as the Logic App's own managed
-identity, so it never comes from a person and needs no licensed service account. An
-Entra admin grants that identity send rights on the one mailbox — see
+SharePoint and Outlook go through the Logic App's managed connectors (authorised
+once), so there is **no Azure AD App Registration and no admin consent** — see
 [`docs/logic-app-setup.md`](docs/logic-app-setup.md).
 
 ## Architecture
@@ -162,8 +160,7 @@ Monday 8am AEST
 | Container App Env | `ce-walrus-{env}` | Container runtime environment |
 | Container App Job | `job-walrus-{env}` | Claude Code processor |
 | Logic Apps | `logic-walrus-{env}-run`, `logic-walrus-{env}` | Run one week (SharePoint → job → email), and the Monday schedule that calls it. Re-run past weeks with the *Re-run survey weeks* GitHub Action |
-| API connection | `conn-sharepoint-walrus-{env}` | SharePoint, authorised once |
-| Mail identity | `id-walrus-mail-{env}` | Held only by the Logic App. Sends the email from the shared mailbox through Graph |
+| API connections | `conn-sharepoint-walrus-{env}`, `conn-office365-walrus-{env}` | SharePoint + Outlook, authorised once |
 | Failed-run alert | `alert-walrus-{env}-runs-failed` + `ag-walrus-{env}` | Emails the alert list if a run fails |
 
 The managed identity (shared by the job and the Logic App) is granted **Storage
@@ -173,7 +170,7 @@ the job (to start it and read its executions) — no keys anywhere.
 ## Logic App
 
 The SharePoint ingress and the email delivery are one Logic App. Authorising its
-SharePoint connection, the sender mailbox, running it by hand, recipients, alerts and turning the recap back
+two connections, running it by hand, recipients, alerts and turning the recap back
 on are all in [`docs/logic-app-setup.md`](docs/logic-app-setup.md).
 
 ## Key Vault Secrets
@@ -213,8 +210,8 @@ az deployment group create \
    dashboards — see [The Walrus portal](docs/how-it-works.md#the-walrus-portal-ssw-sign-in).
    (The deploy workflow enables the static website, which now holds only redirects at the
    old dashboard links.)
-3. Authorise the SharePoint connection (once), and ask an Entra admin to let the mail
-   identity send from the shared mailbox — see [`docs/logic-app-setup.md`](docs/logic-app-setup.md).
+3. Authorise the SharePoint and Outlook connections (once) — see
+   [`docs/logic-app-setup.md`](docs/logic-app-setup.md).
 
 ## GitHub Actions
 
@@ -232,7 +229,7 @@ moving environments is a variable flip rather than a code change:
 | `AZURE_SUBSCRIPTION_ID` | — | Target subscription |
 | `AZURE_CLIENT_ID` | — | Deploy identity holding the federated credential |
 | `AZURE_TENANT_ID` | — | SSW tenant |
-| `WALRUS_DEPLOY_CONNECTIONS` | `true` | Set `false` once the SharePoint connection is authorised, if redeploys reset it |
+| `WALRUS_DEPLOY_CONNECTIONS` | `true` | Set `false` once the connections are authorised, if redeploys reset them |
 | `WALRUS_EMAIL_MODE` | `dev` | `dev`: the result email goes to `resultEmailTo` only. `prod`: it also goes Bcc to `allStaffEmailBcc` (SSWAll). Run the deploy workflow after you change it |
 
 `ACR_NAME` is derived from `WALRUS_ENVIRONMENT` using the

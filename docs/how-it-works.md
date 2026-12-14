@@ -199,7 +199,7 @@ resolves to `null` and the dashboard/video simply show initials, exactly as befo
 ## Result email
 
 The Logic App is a dumb renderer. The result JSON carries a plain-text `message`
-and a branded `emailHtml`; the Logic App's Graph `sendMail` body is
+and a branded `emailHtml`; the Logic App's Outlook *Send an email (V2)* body is
 `emailHtml`. The HTML **layout lives in `templates/email.html`** — a light, standard-SSW,
 table-based design (logo, red accent rule, charcoal heading, one meta line, an optional
 one-line verdict, one red button, thin footer; SSW palette only). `buildEmail()` in

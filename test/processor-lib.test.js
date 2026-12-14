@@ -7,6 +7,8 @@ const path = require('path');
 const {
   loadConsolidatedMeta,
   buildEmail,
+  buildBlockerEmails,
+  loadBlockerContacts,
   shouldRecordRecap,
   buildResultPayload,
 } = require('../processor-lib');
@@ -50,6 +52,7 @@ test('test_payload_keeps_null_dashboard_url', () => {
     grade: null,
     message: 'm',
     emailHtml: 'h',
+    blockerEmails: [],
     error: null,
     historyWarning: null,
   });
@@ -74,10 +77,11 @@ test('test_meta_reads_consolidated', () => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(
       path.join(dir, 'consolidated.json'),
-      JSON.stringify({ metadata: { topic: 'AI CLIs', responseCount: 41 } }),
+      JSON.stringify({ metadata: { topic: 'AI CLIs', responseCount: 41 }, blockers: { blockedCount: 3 } }),
     );
     const meta = loadConsolidatedMeta('s', root);
     assert.equal(meta.topic, 'AI CLIs');
+    assert.equal(meta.blockers.blockedCount, 3);
     assert.equal(meta.responseCount, 41);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -388,4 +392,80 @@ test('payload carries historyWarning when the history step failed', () => {
   const p = buildResultPayload({ notificationType: 'completed', surveyName: 's', fileName: 'f',
     historyWarning: 'Could not store the week: boom' });
   assert.equal(p.historyWarning, 'Could not store the week: boom');
+});
+
+const BLOCKERS = {
+  blockedBy: 'Adam', responseCount: 40, blockedCount: 4, byOwner: 1, bySomeoneElse: 3,
+  severityCounts: { high: 1, moderate: 0, low: 0 },
+  people: [
+    { respondent: 'Jo Bloggs', blockedBy: 'Adam', byOwner: true, blockedByNames: [], severity: 'high', severityLabel: 'More than a day', detail: 'Waiting on <PR> review' },
+    { respondent: 'Sam Lee', blockedBy: 'Erin Fox', byOwner: false, blockedByNames: ['Erin Fox'], severity: null, severityLabel: '', detail: 'Erin has my laptop' },
+    { respondent: 'Ali Khan', blockedBy: 'Erin Fox, Dev Patel', byOwner: false, blockedByNames: ['Erin Fox', 'Dev Patel'], severity: null, severityLabel: '', detail: 'Erin and Dev on the spec' },
+    { respondent: 'Bo Chen', blockedBy: 'Someone else', byOwner: false, blockedByNames: [], severity: null, severityLabel: '', detail: '' },
+  ],
+  needsReview: [{ respondent: 'Kim Tran', answer: 'No', detail: 'But I was during the week' }],
+};
+const CONTACTS = { 'Erin Fox': 'erin@example.com', 'Dev Patel': 'dev@example.com' };
+
+test('test_no_blocker_emails_without_the_blocked_question', () => {
+  assert.deepEqual(buildBlockerEmails('https://x/s/', { topic: 'T' }), []);
+  const payload = buildResultPayload({ notificationType: 'completed', surveyName: 's', fileName: 'f' });
+  assert.deepEqual(payload.blockerEmails, []);
+});
+
+test('test_each_blocker_gets_only_the_people_they_block', () => {
+  const emails = buildBlockerEmails('https://walrus.example/s/', { topic: 'AI CLIs', blockers: BLOCKERS }, CONTACTS);
+  const by = Object.fromEntries(emails.map((e) => [e.name, e]));
+  assert.deepEqual(emails.map((e) => e.role), ['owner', 'person', 'person', 'unmatched']);
+
+  assert.equal(by.Adam.subject, 'Blocked by Adam');
+  assert.deepEqual(by.Adam.to, [], 'the Logic App holds the owner address');
+  assert.ok(by.Adam.html.includes('Jo Bloggs') && by.Adam.html.includes('Waiting on &lt;PR&gt; review'));
+  assert.ok(!by.Adam.html.includes('Sam Lee'), 'nobody sees blocks about someone else');
+
+  assert.equal(by['Erin Fox'].subject, 'Blocked by Erin Fox');
+  assert.deepEqual(by['Erin Fox'].to, [{ emailAddress: { address: 'erin@example.com' } }]);
+  assert.ok(by['Erin Fox'].html.includes('Sam Lee') && by['Erin Fox'].html.includes('Ali Khan'));
+  assert.ok(!by['Erin Fox'].html.includes('Jo Bloggs'));
+  assert.ok(by['Dev Patel'].html.includes('Ali Khan') && !by['Dev Patel'].html.includes('Sam Lee'));
+
+  const loose = by['Bench Masters'];
+  assert.equal(loose.subject, 'Blocked by someone we could not identify');
+  assert.ok(loose.html.includes('Bo Chen') && loose.html.includes('Kim Tran'));
+
+  for (const e of emails) {
+    assert.ok(e.html.includes('href="https://walrus.example/s/#blockers"'), e.name);
+    assert.ok(!/\{\{[A-Z_]+\}\}/.test(e.html), `${e.name}: every placeholder filled`);
+  }
+});
+
+test('test_a_blocker_without_an_address_goes_to_the_bench_masters', () => {
+  const emails = buildBlockerEmails('https://x/s/', { blockers: BLOCKERS }, { 'Dev Patel': 'dev@example.com' });
+  assert.ok(!emails.some((e) => e.name === 'Erin Fox'));
+  const loose = emails.find((e) => e.role === 'unmatched');
+  assert.ok(loose.html.includes('Sam Lee'), 'Erin has no address, so Sam goes to the Bench Masters');
+  assert.ok(!loose.html.includes('Ali Khan'), 'Dev still reaches Ali');
+});
+
+test('test_nobody_blocked_sends_nothing', () => {
+  const b = { ...BLOCKERS, people: [], needsReview: [] };
+  assert.deepEqual(buildBlockerEmails('https://x/s/', { blockers: b }), []);
+});
+
+test('test_blocker_contacts_failure_falls_back_to_empty', () => {
+  assert.deepEqual(loadBlockerContacts(null, 'c.json'), {});
+  assert.deepEqual(loadBlockerContacts('r.xlsx', 'c.json', () => { throw new Error('no python'); }), {});
+  assert.deepEqual(loadBlockerContacts('r.xlsx', 'c.json', () => '{"Erin Fox":"erin@example.com"}\n'),
+    { 'Erin Fox': 'erin@example.com' });
+});
+
+test('test_blocker_emails_drop_the_org_tag_and_wrap_long_links', () => {
+  const b = { blockedBy: 'Adam', people: [
+    { respondent: 'Jo Bloggs [SSW]', blockedBy: 'Erin Fox [SSW]', byOwner: false, blockedByNames: ['Erin Fox [SSW]'],
+      severity: 'high', severityLabel: 'Blocked for more than a day', detail: 'https://teams.example/' + 'x'.repeat(200) },
+  ], needsReview: [] };
+  const [e] = buildBlockerEmails('https://x/s/', { blockers: b }, { 'Erin Fox [SSW]': 'erin@example.com' });
+  assert.equal(e.subject, 'Blocked by Erin Fox');
+  assert.ok(e.html.includes('>Jo Bloggs <span') && !e.html.includes('[SSW]'));
+  assert.ok(e.html.includes('overflow-wrap:anywhere'));
 });

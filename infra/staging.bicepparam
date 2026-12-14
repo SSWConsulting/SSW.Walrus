@@ -17,3 +17,7 @@ param resultEmailTo = [ 'BradyStroud@ssw.com.au', 'eddiekranz@ssw.com.au' ]
 param alertEmailTo = [ 'BradyStroud@ssw.com.au', 'eddiekranz@ssw.com.au' ]
 // Used only when the deploy runs with emailMode=prod (repo variable WALRUS_EMAIL_MODE)
 param allStaffEmailBcc = [ 'SSWAll@ssw.com.au' ]
+// Blocker emails: one to each blocker, Cc the Bench Masters. Only with emailMode=prod;
+// in dev mode they all go to resultEmailTo.
+param blockersOwnerEmailTo = [ 'AdamCogan@ssw.com.au' ]
+param blockersEmailCc = [ 'SSWBenchMasters@ssw.com.au' ]

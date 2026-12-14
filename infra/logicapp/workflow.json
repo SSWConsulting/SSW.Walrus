@@ -41,6 +41,15 @@
     },
     "resultBcc": {
       "type": "Array"
+    },
+    "blockersOwnerTo": {
+      "type": "Array"
+    },
+    "blockersCc": {
+      "type": "Array"
+    },
+    "blockersRedirectTo": {
+      "type": "Array"
     }
   },
   "triggers": {
@@ -468,7 +477,7 @@
                                   },
                                   "body": {
                                     "message": {
-                                      "subject": "Survey results: @{body('Get_result')?['topic']}",
+                                      "subject": "CTF Results - @{outputs('Survey_date')} - @{body('Get_result')?['topic']}",
                                       "body": {
                                         "contentType": "HTML",
                                         "content": "@{body('Get_result')?['emailHtml']}"
@@ -546,6 +555,46 @@
                                     "Failed",
                                     "TimedOut"
                                   ]
+                                }
+                              },
+                              "Send_blocker_emails": {
+                                "type": "Foreach",
+                                "foreach": "@coalesce(body('Get_result')?['blockerEmails'], json('[]'))",
+                                "runAfter": {
+                                  "Send_result_email": [
+                                    "Succeeded"
+                                  ]
+                                },
+                                "actions": {
+                                  "Send_blocker_email": {
+                                    "type": "Http",
+                                    "inputs": {
+                                      "method": "POST",
+                                      "uri": "https://graph.microsoft.com/v1.0/users/@{encodeUriComponent(parameters('senderMailbox'))}/sendMail",
+                                      "headers": {
+                                        "Content-Type": "application/json"
+                                      },
+                                      "body": {
+                                        "message": {
+                                          "subject": "CTF Blockers - @{outputs('Survey_date')} - @{items('Send_blocker_emails')?['subject']}",
+                                          "body": {
+                                            "contentType": "HTML",
+                                            "content": "@{items('Send_blocker_emails')?['html']}"
+                                          },
+                                          "toRecipients": "@if(empty(parameters('blockersRedirectTo')), if(equals(items('Send_blocker_emails')?['role'], 'owner'), parameters('blockersOwnerTo'), if(equals(items('Send_blocker_emails')?['role'], 'unmatched'), parameters('blockersCc'), items('Send_blocker_emails')?['to'])), parameters('blockersRedirectTo'))",
+                                          "ccRecipients": "@if(or(not(empty(parameters('blockersRedirectTo'))), equals(items('Send_blocker_emails')?['role'], 'unmatched')), json('[]'), parameters('blockersCc'))",
+                                          "importance": "normal"
+                                        },
+                                        "saveToSentItems": true
+                                      },
+                                      "authentication": {
+                                        "type": "ManagedServiceIdentity",
+                                        "identity": "@parameters('mailIdentityId')",
+                                        "audience": "https://graph.microsoft.com"
+                                      }
+                                    },
+                                    "runAfter": {}
+                                  }
                                 }
                               }
                             }

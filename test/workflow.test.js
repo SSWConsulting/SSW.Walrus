@@ -75,9 +75,12 @@ test('test_monday_schedule_calls_the_week_run_with_email', () => {
 
 test('test_week_run_replies_at_once_so_the_schedule_call_succeeds', () => {
   // A Workflow action fails with NestedWorkflowDoesNotContainResponseAction when the
-  // called workflow never replies. 200, not 202: a 202 makes the caller poll.
+  // called workflow never replies. Azure refuses a Response action on a trigger with a
+  // concurrency limit unless the Response is asynchronous: the trigger then replies 202
+  // with the run ID at once, and the caller polls until this action runs.
   const reply = def.actions.Accepted;
   assert.equal(reply.type, 'Response');
+  assert.equal(reply.operationOptions, 'Asynchronous');
   assert.equal(reply.inputs.statusCode, 200);
   assert.deepEqual(reply.runAfter, { Survey_date: ['Succeeded'] });
 });

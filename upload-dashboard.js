@@ -41,7 +41,7 @@ const CONTENT_TYPES = {
 // Top-level portal routes. A dashboard deployed under one of these would be
 // shadowed by the portal page (or shadow it), so the deploy refuses them.
 const RESERVED_SLUGS = Object.freeze([
-  'people', 'rules', 'compare', 'insights', 'wrapped', 'api', 'auth', 'assets', 'healthz',
+  'people', 'rules', 'compare', 'insights', 'wrapped', 'me', 'api', 'auth', 'assets', 'healthz',
 ]);
 
 function reservedSlugError(prefix) {

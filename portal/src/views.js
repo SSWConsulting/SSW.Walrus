@@ -12,7 +12,7 @@ export const auDate = (date) => new Intl.DateTimeFormat('en-AU', {
   day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Australia/Brisbane',
 }).format(date);
 
-const NAV = [['/', 'Surveys', 'surveys'], ['/people', 'People', 'people'], ['/compare', 'Compare', 'compare'], ['/rules', 'Rules', 'rules'], ['/insights', 'Insights', 'insights']];
+const NAV = [['/', 'Surveys', 'surveys'], ['/me', 'Me', 'me'], ['/people', 'People', 'people'], ['/compare', 'Compare', 'compare'], ['/rules', 'Rules', 'rules'], ['/insights', 'Insights', 'insights']];
 
 // Every portal page. `styles` names extra stylesheets under /assets/ (e.g. 'people' -> /assets/people.css);
 // `active` marks the current section in the nav; `wide` widens <main> for tables and grids.

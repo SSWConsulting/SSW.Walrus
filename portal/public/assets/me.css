@@ -1,0 +1,10 @@
+/* The Me page (/me). Builds on people.css. No inline styles. */
+.latest .week-answers footer { margin: 16px 0 0; }
+.answers .compare { grid-column: 2; display: flex; flex-direction: column; gap: 2px; }
+.missed-card { border-left: 4px solid #f59e0b; background: #fffbeb; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.missed-card p { margin: 0; }
+a.card.twin.best-twin { padding: 16px 20px; border-left: 4px solid var(--primary); max-width: 480px; }
+.best-twin strong { font-size: 18px; }
+.person-section h3.sub { font-size: 15px; margin: 20px 0 8px; }
+.me-links a { color: var(--primary); font-weight: 600; text-decoration: none; }
+.me-links a:hover { text-decoration: underline; }

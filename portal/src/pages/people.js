@@ -10,14 +10,14 @@ const TWIN_MIN = 0.5;
 
 const STYLES = { styles: ['portal-pages', 'people'], active: 'people', wide: true };
 
-const surveyDay = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? auDate(new Date(`${iso}T12:00:00+10:00`)) : '');
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const percent = (fraction) => Math.round(Number(fraction) * 100);
-const personHref = (slug) => `/people/${encodeURIComponent(slug)}`;
-const dashboardHref = (slug) => (slug ? `/${encodeURIComponent(slug)}/` : '');
+export const surveyDay = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? auDate(new Date(`${iso}T12:00:00+10:00`)) : '');
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+export const percent = (fraction) => Math.round(Number(fraction) * 100);
+export const personHref = (slug) => `/people/${encodeURIComponent(slug)}`;
+export const dashboardHref = (slug) => (slug ? `/${encodeURIComponent(slug)}/` : '');
 const number = (v) => (Number.isInteger(v) ? String(v) : Number(v).toFixed(1));
 
-function parseList(json) {
+export function parseList(json) {
   if (!json) return null;
   try {
     const list = JSON.parse(json);
@@ -45,7 +45,7 @@ function indexPage(people, user) {
 
 // ---- /people/{slug} ----
 
-function answerHtml(a) {
+export function answerHtml(a) {
   if (a.value_num !== null && a.value_num !== undefined) {
     return `<span class="answer">${escapeHtml(number(a.value_num))}${a.type === 'rating' ? ' / 5' : ''}</span>`;
   }
@@ -55,7 +55,7 @@ function answerHtml(a) {
   return '<span class="answer muted">No answer</span>';
 }
 
-const qnum = (n) => (n ? `Q${n}` : '');
+export const qnum = (n) => (n ? `Q${n}` : '');
 
 function answersSection(rows) {
   const weeks = [];
@@ -107,7 +107,7 @@ function twinsSection(twins) {
   return `<section class="person-section"><h2>Answers most like</h2><p class="lead muted">Opinion twins: who most often gave the same answers on the structured questions they both answered.</p><div class="grid">${cards}</div></section>`;
 }
 
-function contrarianSection(stats, weeks, questions) {
+export function contrarianSection(stats, weeks, questions, { whose = 'their', heading = 'Answers differently from most of the team' } = {}) {
   if (!stats || !stats.minority) return '';
   let examples = [];
   try { examples = JSON.parse(stats.examples_json || '[]'); } catch { examples = []; }
@@ -121,8 +121,8 @@ function contrarianSection(stats, weeks, questions) {
     return `<li class="card moment"><span class="small">${where} <span class="qnum">${escapeHtml(qnum(q?.number))}</span> ${escapeHtml(q?.summary || q?.text || '')}</span>`
       + `<span><strong>${verb[0]} ${escapeHtml(e.answer)}</strong> <span class="muted">· ${escapeHtml(Math.round(Number(e.majorityPercent)))}% ${verb[1]} ${escapeHtml(e.majority)}</span></span></li>`;
   }).join('');
-  return `<section class="person-section"><h2>Answers differently from most of the team</h2>`
-    + `<p class="lead muted">On ${stats.minority} of ${stats.answered} structured questions (${percent(stats.score)}%), their answer was one that fewer than a quarter of the team gave.</p>`
+  return `<section class="person-section"><h2>${escapeHtml(heading)}</h2>`
+    + `<p class="lead muted">On ${stats.minority} of ${stats.answered} structured questions (${percent(stats.score)}%), ${whose} answer was one that fewer than a quarter of the team gave.</p>`
     + (moments ? `<ul class="stack answers-list">${moments}</ul>` : '')
     + '</section>';
 }

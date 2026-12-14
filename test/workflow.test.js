@@ -73,6 +73,15 @@ test('test_monday_schedule_calls_the_week_run_with_email', () => {
   assert.deepEqual(call.runAfter, { Survey_date: ['Succeeded'] });
 });
 
+test('test_week_run_replies_at_once_so_the_schedule_call_succeeds', () => {
+  // A Workflow action fails with NestedWorkflowDoesNotContainResponseAction when the
+  // called workflow never replies. 200, not 202: a 202 makes the caller poll.
+  const reply = def.actions.Accepted;
+  assert.equal(reply.type, 'Response');
+  assert.equal(reply.inputs.statusCode, 200);
+  assert.deepEqual(reply.runAfter, { Survey_date: ['Succeeded'] });
+});
+
 test('test_survey_date_is_most_recent_friday_in_aest', () => {
   // dayOfWeek: Sun=0 … Sat=6. (day + 2) % 7 is the days back to Friday: Mon → 3.
   const date = weekly.actions.Survey_date.inputs;

@@ -79,6 +79,22 @@
       "inputs": "@triggerBody()?['date']",
       "runAfter": {}
     },
+    "Accepted": {
+      "type": "Response",
+      "kind": "Http",
+      "inputs": {
+        "statusCode": 200,
+        "body": {
+          "date": "@outputs('Survey_date')",
+          "run": "@workflow().run.name"
+        }
+      },
+      "runAfter": {
+        "Survey_date": [
+          "Succeeded"
+        ]
+      }
+    },
     "Get_folder": {
       "type": "ApiConnection",
       "inputs": {

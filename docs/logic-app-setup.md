@@ -7,9 +7,11 @@ The weekly run is two Consumption Logic Apps, deployed by `infra/modules/logicAp
 - `logic-walrus-{env}` is the **Monday schedule**. It works out last Friday and calls the
   run workflow with `email: true`. Definition: `infra/logicapp/weekly.json`.
 
-It needs **no Entra app registration and no admin consent**. SharePoint and Outlook
-go through managed API connections that someone authorises once. Calls to Azure
-(blob storage, starting the job) use the existing managed identity `id-walrus-{env}`.
+It needs **no Entra app registration**. SharePoint goes through a managed API
+connection that someone authorises once. Calls to Azure (blob storage, starting the
+job) use the managed identity `id-walrus-{env}`. Email goes through Microsoft Graph
+`sendMail` from a shared mailbox (`senderMailbox`), as a second managed identity,
+`id-walrus-mail-{env}`, that only the Logic App holds.
 
 ```
 Mon 8am AEST ─ logic-walrus-{env}
@@ -35,25 +37,51 @@ after Monday 8am aren't in the report.
 
 Separately, an Azure Monitor alert (`alert-walrus-{env}-runs-failed`) emails the
 alert list whenever a Logic App run fails outright. It catches the case where the
-Outlook connection itself is broken, so the workflow can't send its own alert. It
+workflow can't send its own alert (the mailbox grant is missing, say). It
 bills per rule; there is no Log Analytics.
 
-## One-time: authorise the connections
+## One-time: authorise the SharePoint connection
 
-The Bicep creates two connections, `conn-sharepoint-walrus-{env}` and
-`conn-office365-walrus-{env}`. They start out unauthenticated.
+The Bicep creates `conn-sharepoint-walrus-{env}`. It starts out unauthenticated.
 
-1. Portal → resource group → open each connection → **Edit API connection**.
+1. Portal → resource group → open the connection → **Edit API connection**.
 2. **Authorize** → sign in → **Save**. The status should show **Connected**.
-3. Sign in as the account that should own the run. It needs read/write on the
-   Free Lunch document library. The result email is sent **from** whoever
-   authorises the Outlook connection. For now that's Eddie; later, an SSW
-   service account.
+3. Sign in as an account that can read the Free Lunch document library.
 
 That's a one-off. You only redo it if that account's sign-in stops working
 (password reset, account disabled, sessions revoked). If a redeploy turns out to
-reset a connection to *unauthenticated*, set the repo variable
-`WALRUS_DEPLOY_CONNECTIONS=false`. CI then leaves the connections alone.
+reset the connection to *unauthenticated*, set the repo variable
+`WALRUS_DEPLOY_CONNECTIONS=false`. CI then leaves it alone.
+
+## One-time: let the mail identity send from the shared mailbox
+
+The email comes **from** the shared mailbox in `senderMailbox`
+(`infra/{env}.bicepparam`), never from a person. A shared mailbox needs no licence.
+The deploy creates the identity `id-walrus-mail-{env}`. Its IDs are the deployment
+outputs `mailIdentityClientId` (app ID) and `mailIdentityPrincipalId` (object ID).
+
+An Exchange / Entra admin (SSW SysAdmins) does this once per environment:
+
+1. Create the shared mailbox, for example `walrus@ssw.com.au`.
+2. Let `id-walrus-mail-{env}` send as that mailbox only, with Exchange Online RBAC
+   for Applications:
+
+   ```powershell
+   Connect-ExchangeOnline
+   New-ServicePrincipal -AppId <mailIdentityClientId> -ObjectId <mailIdentityPrincipalId> -DisplayName id-walrus-mail-prod
+   New-ManagementScope -Name "Walrus mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'walrus@ssw.com.au'"
+   New-ManagementRoleAssignment -App <mailIdentityClientId> -Role "Application Mail.Send" -CustomResourceScope "Walrus mailbox"
+   ```
+
+   Do **not** also grant Graph `Mail.Send` to the identity in Entra. Entra and
+   Exchange grants add together, so an Entra grant lets it send as **every**
+   mailbox and the scope above no longer limits anything.
+3. Check it: `Test-ServicePrincipalAuthorization -Identity <mailIdentityClientId> -Resource walrus@ssw.com.au`
+   shows `InScope: True`. A change can take up to an hour to apply.
+
+Until this is done, every email action fails with 403 and the Azure Monitor alert
+reports the failed run. To reuse this for another app, give that app its own
+identity and its own scope. Do not share `id-walrus-mail-{env}`.
 
 ## Recipients
 
@@ -64,8 +92,8 @@ fails until each has at least one address. Both are just Eddie for now.
 - **Alerts:** add or remove people in `alertEmailTo` and redeploy. The same list
   gets the workflow's own alert emails and the Azure Monitor "run failed" alert.
 
-No code changes either way. The emails are sent from whoever
-authorised the Outlook connection.
+No code changes either way. The emails are sent from the shared mailbox in
+`senderMailbox`.
 
 ## Running it by hand
 

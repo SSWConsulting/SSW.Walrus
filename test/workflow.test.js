@@ -94,8 +94,8 @@ test('test_empty_folder_sends_notice', () => {
   const branch = findAction(def, 'Any_surveys');
   assert.ok(JSON.stringify(branch.expression).includes("length(body('Filter_surveys'))"));
   const notice = branch.else.actions.Send_no_file_notice;
-  assert.ok(notice.inputs.body.Subject.startsWith('No survey file found for Friday'));
-  assert.ok(notice.inputs.body.Subject.includes("outputs('Survey_date')"));
+  assert.ok(notice.inputs.body.message.subject.startsWith('No survey file found for Friday'));
+  assert.ok(notice.inputs.body.message.subject.includes("outputs('Survey_date')"));
 });
 
 test('test_files_processed_sequentially_with_unique_result_blob', () => {
@@ -180,13 +180,13 @@ test('test_mark_done_failure_sends_distinct_alert', () => {
   const alert = findAction(def, 'Send_mark_done_alert');
   assert.ok(alert, 'a failed marker needs its own alert');
   assert.deepEqual(alert.runAfter, { Mark_done: ['Failed', 'TimedOut'] });
-  assert.ok(alert.inputs.body.Subject.includes('not marked done'));
-  assert.ok(alert.inputs.body.Body.includes('re-sent'));
+  assert.ok(alert.inputs.body.message.subject.includes('not marked done'));
+  assert.ok(alert.inputs.body.message.body.content.includes('re-sent'));
 });
 
 test('test_failure_alerts_link_the_portal_and_execution', () => {
   for (const name of ['Send_run_alert', 'Alert_on_failure']) {
-    const body = findAction(def, name).inputs.body.Body;
+    const body = findAction(def, name).inputs.body.message.body.content;
     assert.ok(body.includes('https://portal.azure.com/#resource@{workflow().id}'), `${name} needs the portal link`);
     assert.ok(body.includes("--execution @{body('Start_job')?['name']}"), `${name} needs the execution name`);
   }
@@ -213,4 +213,33 @@ test('test_email_and_done_marker_only_when_asked', () => {
   }
   const emails = allActions(def).filter(([name]) => name === 'Send_result_email');
   assert.equal(emails.length, 1);
+});
+
+const MAIL = ['Send_result_email', 'Send_mark_done_alert', 'Send_run_alert', 'Alert_on_failure', 'Send_no_file_notice'];
+
+test('test_every_email_goes_through_graph_from_the_shared_mailbox', () => {
+  assert.ok(!JSON.stringify(def).includes('office365'), 'no Outlook connection: it sends as a person');
+  for (const name of MAIL) {
+    const { inputs, type } = findAction(def, name);
+    assert.equal(type, 'Http', name);
+    assert.equal(inputs.method, 'POST', name);
+    assert.equal(inputs.uri, "https://graph.microsoft.com/v1.0/users/@{encodeUriComponent(parameters('senderMailbox'))}/sendMail", name);
+    assert.deepEqual(inputs.authentication,
+      { type: 'ManagedServiceIdentity', identity: "@parameters('mailIdentityId')", audience: 'https://graph.microsoft.com' }, name);
+    assert.equal(inputs.body.message.body.contentType, 'HTML', name);
+  }
+  const result = findAction(def, 'Send_result_email').inputs.body.message;
+  assert.equal(result.toRecipients, "@parameters('resultTo')");
+  assert.equal(result.bccRecipients, "@parameters('resultBcc')");
+  for (const name of MAIL.slice(1)) {
+    assert.equal(findAction(def, name).inputs.body.message.toRecipients, "@parameters('alertTo')", name);
+  }
+});
+
+test('test_only_mail_actions_use_the_mail_identity', () => {
+  // The job identity runs agents, so it must never be the one that can send mail.
+  for (const [name, action] of allActions(def).filter(([, a]) => a.type === 'Http')) {
+    const usesMail = action.inputs.authentication.identity === "@parameters('mailIdentityId')";
+    assert.equal(usesMail, MAIL.includes(name), name);
+  }
 });

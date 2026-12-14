@@ -7,7 +7,7 @@ const { spawnSync } = require('child_process');
 
 const SCRIPT = path.join(__dirname, '..', 'upload-dashboard.js');
 // The portal owns these top-level routes, so a dashboard must never live there.
-const RESERVED = ['people', 'rules', 'compare', 'insights', 'wrapped', 'api', 'auth', 'assets', 'healthz'];
+const RESERVED = ['people', 'rules', 'compare', 'insights', 'wrapped', 'me', 'api', 'auth', 'assets', 'healthz'];
 
 function dashboardDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-upload-'));

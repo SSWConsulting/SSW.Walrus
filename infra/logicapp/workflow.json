@@ -9,12 +9,6 @@
     "identityId": {
       "type": "String"
     },
-    "mailIdentityId": {
-      "type": "String"
-    },
-    "senderMailbox": {
-      "type": "String"
-    },
     "subscriptionId": {
       "type": "String"
     },
@@ -469,30 +463,21 @@
                             "runAfter": {},
                             "actions": {
                               "Send_result_email": {
-                                "type": "Http",
+                                "type": "ApiConnection",
                                 "inputs": {
-                                  "method": "POST",
-                                  "uri": "https://graph.microsoft.com/v1.0/users/@{encodeUriComponent(parameters('senderMailbox'))}/sendMail",
-                                  "headers": {
-                                    "Content-Type": "application/json"
+                                  "host": {
+                                    "connection": {
+                                      "name": "@parameters('$connections')['office365']['connectionId']"
+                                    }
                                   },
+                                  "method": "post",
+                                  "path": "/v2/Mail",
                                   "body": {
-                                    "message": {
-                                      "subject": "CTF Results - @{outputs('Survey_date')} - @{body('Get_result')?['topic']}",
-                                      "body": {
-                                        "contentType": "HTML",
-                                        "content": "@{body('Get_result')?['emailHtml']}"
-                                      },
-                                      "toRecipients": "@parameters('resultTo')",
-                                      "bccRecipients": "@parameters('resultBcc')",
-                                      "importance": "normal"
-                                    },
-                                    "saveToSentItems": true
-                                  },
-                                  "authentication": {
-                                    "type": "ManagedServiceIdentity",
-                                    "identity": "@parameters('mailIdentityId')",
-                                    "audience": "https://graph.microsoft.com"
+                                    "To": "@{join(parameters('resultTo'), ';')}",
+                                    "Bcc": "@{join(parameters('resultBcc'), ';')}",
+                                    "Subject": "CTF Results - @{outputs('Survey_date')} - @{body('Get_result')?['topic']}",
+                                    "Body": "@{body('Get_result')?['emailHtml']}",
+                                    "Importance": "Normal"
                                   }
                                 },
                                 "runAfter": {}
@@ -526,29 +511,20 @@
                                 }
                               },
                               "Send_mark_done_alert": {
-                                "type": "Http",
+                                "type": "ApiConnection",
                                 "inputs": {
-                                  "method": "POST",
-                                  "uri": "https://graph.microsoft.com/v1.0/users/@{encodeUriComponent(parameters('senderMailbox'))}/sendMail",
-                                  "headers": {
-                                    "Content-Type": "application/json"
+                                  "host": {
+                                    "connection": {
+                                      "name": "@parameters('$connections')['office365']['connectionId']"
+                                    }
                                   },
+                                  "method": "post",
+                                  "path": "/v2/Mail",
                                   "body": {
-                                    "message": {
-                                      "subject": "Walrus report sent, but not marked done: @{items('For_each')?['Name']}",
-                                      "body": {
-                                        "contentType": "HTML",
-                                        "content": "<p>The report for <b>@{items('For_each')?['Name']}</b> was emailed, but writing its done marker (survey-results/@{outputs('Done_blob')}) failed.</p><p><b>Don't re-run this week with email</b>, or the report will be re-sent.</p><p>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)</p>"
-                                      },
-                                      "toRecipients": "@parameters('alertTo')",
-                                      "importance": "high"
-                                    },
-                                    "saveToSentItems": true
-                                  },
-                                  "authentication": {
-                                    "type": "ManagedServiceIdentity",
-                                    "identity": "@parameters('mailIdentityId')",
-                                    "audience": "https://graph.microsoft.com"
+                                    "To": "@{join(parameters('alertTo'), ';')}",
+                                    "Subject": "Walrus report sent, but not marked done: @{items('For_each')?['Name']}",
+                                    "Body": "<p>The report for <b>@{items('For_each')?['Name']}</b> was emailed, but writing its done marker (survey-results/@{outputs('Done_blob')}) failed.</p><p><b>Don't re-run this week with email</b>, or the report will be re-sent.</p><p>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)</p>",
+                                    "Importance": "High"
                                   }
                                 },
                                 "runAfter": {
@@ -568,30 +544,21 @@
                                 },
                                 "actions": {
                                   "Send_blocker_email": {
-                                    "type": "Http",
+                                    "type": "ApiConnection",
                                     "inputs": {
-                                      "method": "POST",
-                                      "uri": "https://graph.microsoft.com/v1.0/users/@{encodeUriComponent(parameters('senderMailbox'))}/sendMail",
-                                      "headers": {
-                                        "Content-Type": "application/json"
+                                      "host": {
+                                        "connection": {
+                                          "name": "@parameters('$connections')['office365']['connectionId']"
+                                        }
                                       },
+                                      "method": "post",
+                                      "path": "/v2/Mail",
                                       "body": {
-                                        "message": {
-                                          "subject": "CTF Blockers - @{outputs('Survey_date')} - @{items('Send_blocker_emails')?['subject']}",
-                                          "body": {
-                                            "contentType": "HTML",
-                                            "content": "@{items('Send_blocker_emails')?['html']}"
-                                          },
-                                          "toRecipients": "@if(empty(parameters('blockersRedirectTo')), if(equals(items('Send_blocker_emails')?['role'], 'owner'), parameters('blockersOwnerTo'), if(equals(items('Send_blocker_emails')?['role'], 'unmatched'), parameters('blockersCc'), items('Send_blocker_emails')?['to'])), parameters('blockersRedirectTo'))",
-                                          "ccRecipients": "@if(or(not(empty(parameters('blockersRedirectTo'))), equals(items('Send_blocker_emails')?['role'], 'unmatched')), json('[]'), parameters('blockersCc'))",
-                                          "importance": "normal"
-                                        },
-                                        "saveToSentItems": true
-                                      },
-                                      "authentication": {
-                                        "type": "ManagedServiceIdentity",
-                                        "identity": "@parameters('mailIdentityId')",
-                                        "audience": "https://graph.microsoft.com"
+                                        "To": "@{join(if(empty(parameters('blockersRedirectTo')), if(equals(items('Send_blocker_emails')?['role'], 'owner'), parameters('blockersOwnerTo'), if(equals(items('Send_blocker_emails')?['role'], 'unmatched'), parameters('blockersCc'), items('Send_blocker_emails')?['to'])), parameters('blockersRedirectTo')), ';')}",
+                                        "Cc": "@{join(if(or(not(empty(parameters('blockersRedirectTo'))), equals(items('Send_blocker_emails')?['role'], 'unmatched')), json('[]'), parameters('blockersCc')), ';')}",
+                                        "Subject": "CTF Blockers - @{outputs('Survey_date')} - @{items('Send_blocker_emails')?['subject']}",
+                                        "Body": "@{items('Send_blocker_emails')?['html']}",
+                                        "Importance": "Normal"
                                       }
                                     },
                                     "runAfter": {}
@@ -604,29 +571,20 @@
                         "else": {
                           "actions": {
                             "Send_run_alert": {
-                              "type": "Http",
+                              "type": "ApiConnection",
                               "inputs": {
-                                "method": "POST",
-                                "uri": "https://graph.microsoft.com/v1.0/users/@{encodeUriComponent(parameters('senderMailbox'))}/sendMail",
-                                "headers": {
-                                  "Content-Type": "application/json"
+                                "host": {
+                                  "connection": {
+                                    "name": "@parameters('$connections')['office365']['connectionId']"
+                                  }
                                 },
+                                "method": "post",
+                                "path": "/v2/Mail",
                                 "body": {
-                                  "message": {
-                                    "subject": "Walrus run failed: @{items('For_each')?['Name']}",
-                                    "body": {
-                                      "contentType": "HTML",
-                                      "content": "<p>The Walrus run did not produce a report for <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, date @{outputs('Survey_date')}). Tick <i>email</i> to send the report it missed.</p><p>Job status: @{body('Get_execution')?['properties']?['status']}<br>Error: @{coalesce(body('Get_result')?['error'], 'none reported (the dashboard was not deployed)')}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>"
-                                    },
-                                    "toRecipients": "@parameters('alertTo')",
-                                    "importance": "high"
-                                  },
-                                  "saveToSentItems": true
-                                },
-                                "authentication": {
-                                  "type": "ManagedServiceIdentity",
-                                  "identity": "@parameters('mailIdentityId')",
-                                  "audience": "https://graph.microsoft.com"
+                                  "To": "@{join(parameters('alertTo'), ';')}",
+                                  "Subject": "Walrus run failed: @{items('For_each')?['Name']}",
+                                  "Body": "<p>The Walrus run did not produce a report for <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, date @{outputs('Survey_date')}). Tick <i>email</i> to send the report it missed.</p><p>Job status: @{body('Get_execution')?['properties']?['status']}<br>Error: @{coalesce(body('Get_result')?['error'], 'none reported (the dashboard was not deployed)')}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
+                                  "Importance": "High"
                                 }
                               },
                               "runAfter": {}
@@ -651,29 +609,20 @@
                     }
                   },
                   "Alert_on_failure": {
-                    "type": "Http",
+                    "type": "ApiConnection",
                     "inputs": {
-                      "method": "POST",
-                      "uri": "https://graph.microsoft.com/v1.0/users/@{encodeUriComponent(parameters('senderMailbox'))}/sendMail",
-                      "headers": {
-                        "Content-Type": "application/json"
+                      "host": {
+                        "connection": {
+                          "name": "@parameters('$connections')['office365']['connectionId']"
+                        }
                       },
+                      "method": "post",
+                      "path": "/v2/Mail",
                       "body": {
-                        "message": {
-                          "subject": "Walrus run failed: @{items('For_each')?['Name']}",
-                          "body": {
-                            "contentType": "HTML",
-                            "content": "<p>The Walrus run failed while processing <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, date @{outputs('Survey_date')}). Tick <i>email</i> to send the report it missed.</p><p>Failed step: @{first(body('Failed_steps'))?['name']}<br>Detail: @{first(body('Failed_steps'))?['error']?['message']}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>"
-                          },
-                          "toRecipients": "@parameters('alertTo')",
-                          "importance": "high"
-                        },
-                        "saveToSentItems": true
-                      },
-                      "authentication": {
-                        "type": "ManagedServiceIdentity",
-                        "identity": "@parameters('mailIdentityId')",
-                        "audience": "https://graph.microsoft.com"
+                        "To": "@{join(parameters('alertTo'), ';')}",
+                        "Subject": "Walrus run failed: @{items('For_each')?['Name']}",
+                        "Body": "<p>The Walrus run failed while processing <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, date @{outputs('Survey_date')}). Tick <i>email</i> to send the report it missed.</p><p>Failed step: @{first(body('Failed_steps'))?['name']}<br>Detail: @{first(body('Failed_steps'))?['error']?['message']}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
+                        "Importance": "High"
                       }
                     },
                     "runAfter": {
@@ -697,29 +646,20 @@
       "else": {
         "actions": {
           "Send_no_file_notice": {
-            "type": "Http",
+            "type": "ApiConnection",
             "inputs": {
-              "method": "POST",
-              "uri": "https://graph.microsoft.com/v1.0/users/@{encodeUriComponent(parameters('senderMailbox'))}/sendMail",
-              "headers": {
-                "Content-Type": "application/json"
+              "host": {
+                "connection": {
+                  "name": "@parameters('$connections')['office365']['connectionId']"
+                }
               },
+              "method": "post",
+              "path": "/v2/Mail",
               "body": {
-                "message": {
-                  "subject": "No survey file found for Friday @{outputs('Survey_date')}",
-                  "body": {
-                    "contentType": "HTML",
-                    "content": "<p>Walrus found no .csv or .xlsx starting with <b>@{outputs('Survey_date')}</b> in @{parameters('folderPath')}, so no report was produced. If there was a CTF that Friday, check the export's name starts with the date, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>).</p>"
-                  },
-                  "toRecipients": "@parameters('alertTo')",
-                  "importance": "normal"
-                },
-                "saveToSentItems": true
-              },
-              "authentication": {
-                "type": "ManagedServiceIdentity",
-                "identity": "@parameters('mailIdentityId')",
-                "audience": "https://graph.microsoft.com"
+                "To": "@{join(parameters('alertTo'), ';')}",
+                "Subject": "No survey file found for Friday @{outputs('Survey_date')}",
+                "Body": "<p>Walrus found no .csv or .xlsx starting with <b>@{outputs('Survey_date')}</b> in @{parameters('folderPath')}, so no report was produced. If there was a CTF that Friday, check the export's name starts with the date, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>).</p>",
+                "Importance": "Normal"
               }
             },
             "runAfter": {}

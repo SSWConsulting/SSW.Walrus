@@ -171,7 +171,7 @@ function buildBlockerEmails(dashboardUrl, meta, contacts = {}) {
   const emails = [];
   if (ownerBlocks.length) emails.push({ role: 'owner', to: [], name: owner, ...forBlocker(owner, ownerBlocks) });
   for (const [name, blocks] of byName) {
-    emails.push({ role: 'person', to: [{ emailAddress: { address: contacts[name] } }], name, ...forBlocker(name, blocks) });
+    emails.push({ role: 'person', to: [contacts[name]], name, ...forBlocker(name, blocks) });
   }
 
   const loose = unmatched.length + review.length;

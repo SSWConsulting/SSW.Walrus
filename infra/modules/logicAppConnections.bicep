@@ -1,7 +1,7 @@
-// The managed API connection the Logic App reads the SharePoint survey folder
-// through. It deploys unauthenticated: open it in the portal ONCE and click
-// Authorize (docs/logic-app-setup.md). Email does not use a connection: the
-// Logic App sends it through Microsoft Graph as its mail identity.
+// Managed API connections the Logic App uses for SharePoint (read the survey
+// folder, archive processed files) and Outlook (send the result + alert emails).
+// They deploy unauthenticated: open each one in the portal ONCE and click
+// Authorize (docs/logic-app-setup.md). No app registration, no admin consent.
 
 @description('Project name prefix')
 param project string
@@ -27,4 +27,17 @@ resource sharePoint 'Microsoft.Web/connections@2016-06-01' = {
   tags: costCategoryTag
 }
 
+resource office365 'Microsoft.Web/connections@2016-06-01' = {
+  name: 'conn-office365-${project}-${environment}'
+  location: location
+  properties: {
+    displayName: 'Walrus Outlook (${environment})'
+    api: {
+      id: subscriptionResourceId('Microsoft.Web/locations/managedApis', location, 'office365')
+    }
+  }
+  tags: costCategoryTag
+}
+
 output sharePointName string = sharePoint.name
+output office365Name string = office365.name

@@ -128,13 +128,14 @@ test('person page shows every week\'s answers grouped by week, newest first, wit
   assert.equal(status, 200);
   assert.match(html, /<h1>Eve Moreau<\/h1>/);
   const answers = html.slice(html.indexOf('Answers, week by week'));
-  const nov = answers.indexOf('href="/ai-cli-tools/"');
   const aug = answers.indexOf('href="/dotnet-aspire/"');
   const may = answers.indexOf('href="/ai-cli-tools-may/"');
-  assert.ok(nov > 0 && nov < aug && aug < may, 'newest week first');
-  assert.match(answers, /27\/11\/2026/);
-  // Within a week, questions in form order, each tagged with its Qn.
-  const week = answers.slice(nov, aug);
+  assert.ok(aug > 0 && aug < may, 'newest week first');
+  assert.doesNotMatch(answers, /href="\/ai-cli-tools\/"/, 'the latest week is in its own section, not listed twice');
+  assert.match(answers, /Earlier weeks, newest first/);
+  // The latest week: questions in form order, each tagged with its Qn.
+  const week = html.slice(html.indexOf('The latest CTF'), html.indexOf('Answers, week by week'));
+  assert.match(week, /27\/11\/2026/);
   assert.ok(week.indexOf('>Q1<') < week.indexOf('>Q2<') && week.indexOf('>Q2<') < week.indexOf('>Q3<'), 'Q1, Q2, Q3 in order');
   assert.match(week, /Favourite AI CLI/);
   assert.match(week, /Gemini CLI/);
@@ -181,13 +182,16 @@ test('person page shows their top 3 twins and contrarian moments when ranked', a
   const dan = html.indexOf('Dan Wright');
   assert.ok(ben > 0 && ben < chloe && chloe < dan, 'ranked by agreement');
   assert.doesNotMatch(html, /Finn O&#39;Brien/, 'only the top 3');
-  assert.doesNotMatch(html, /Eve Moreau/, 'under 50% agreement is not a twin');
+  const least = html.indexOf('Least like them');
+  assert.ok(least > dan && html.indexOf('Eve Moreau') > least, 'under 50% is not a twin, only the least alike');
+  assert.match(html, /25% the same over 16 shared questions/);
   assert.match(html, /94% the same over 16 shared questions/);
   assert.match(html, /href="\/people\/ben-carter"/);
   assert.doesNotMatch(html, /answers differently/i, 'no contrarian moments when none were in the minority');
 
   const eve = await get(peopleRoutes, '/people/eve-moreau');
-  assert.doesNotMatch(eve.html, /Answers most like/, 'a 25% match is not a twin');
+  assert.match(eve.html, /Nobody gave the same answers more than half the time/, 'a 25% match is not a twin');
+  assert.ok(eve.html.indexOf('Least like them') < eve.html.indexOf('Ava Nguyen'), 'but it is the least alike');
   assert.match(eve.html, /answers differently from most of the team/i);
   assert.match(eve.html, /5 of 12/);
   assert.match(eve.html, /their answer was one that fewer than a quarter of the team gave/);
@@ -198,7 +202,7 @@ test('person page shows their top 3 twins and contrarian moments when ranked', a
   assert.doesNotMatch(eve.html, /\b(risk|problem|negative|morale|attrition)\b/i);
 
   const finn = await get(peopleRoutes, '/people/finn-obrien');
-  assert.doesNotMatch(finn.html, /Answers most like|answers differently/i, 'not ranked yet');
+  assert.doesNotMatch(finn.html, /Answers most like|answers differently|Least like/i, 'not ranked yet');
 });
 
 test('unknown person 404', async () => {

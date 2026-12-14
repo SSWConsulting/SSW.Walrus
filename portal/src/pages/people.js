@@ -1,12 +1,20 @@
+import { createHash } from 'node:crypto';
 import { auDate, avatar, escapeHtml, noHistoryPage, shell } from '../views.js';
 import { segmentMatcher } from './stub.js';
 
-// /people — everyone who has answered a CTF; /people/{nameSlug} — one person across every week:
-// their answers, blocker history, opinion twins and the questions where they answered differently
-// from most of the team. Every number here is read from walrus.db (computed in code by the builder).
+// /people — everyone who has answered a CTF, the signed-in person first; /people/{nameSlug} — one
+// person across every week: the latest CTF next to the team, opinion twins and the person least
+// like them, where they answered differently from most of the team, weeks missed, blocker history
+// and every answer. Every number here is read from walrus.db (computed in code by the builder).
 
 // Below this agreement a pair answers more differently than alike: not shown as a twin.
 const TWIN_MIN = 0.5;
+// "Least like" needs this many shared structured questions, or one week decides it.
+const MIN_SHARED = 3;
+
+// walrus.db's person_key for an email: sha256(lower(trim(email))). The signed-in person is found by it.
+export const personKey = (email) => createHash('sha256').update(String(email ?? '').trim().toLowerCase()).digest('hex');
+const firstName = (name) => String(name || '').replace(/\s*\[[^\]]*\]/g, '').trim().split(/\s+/)[0] || '';
 
 const STYLES = { styles: ['portal-pages', 'people'], active: 'people', wide: true };
 
@@ -32,14 +40,30 @@ const facts = (p) => [p.office, p.role && p.role !== 'Unknown' ? p.role : null].
 
 // ---- /people ----
 
-function indexPage(people, user) {
-  const cards = people.map((p) => `<a class="card person-card" href="${personHref(p.name_slug)}">${avatar(p.display_name, p.photo_url, 48)}`
-    + `<span class="facts"><span class="name">${escapeHtml(p.display_name)}</span>`
+// Blind to case, spaces and punctuation, so "obrien" finds Finn O'Brien.
+const fold = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
+function personCard(p, you = false) {
+  return `<a class="card person-card${you ? ' you' : ''}" href="${personHref(p.name_slug)}">${avatar(p.display_name, p.photo_url, 48)}`
+    + `<span class="facts"><span class="name">${escapeHtml(p.display_name)}${you ? ' <span class="tag">You</span>' : ''}</span>`
     + (facts(p) ? `<span class="muted small">${escapeHtml(facts(p))}</span>` : '')
-    + `<span class="muted small">${escapeHtml(plural(p.weeks_answered, 'week answered', 'weeks answered'))}</span></span></a>`).join('');
+    + `<span class="muted small">${escapeHtml(plural(p.weeks_answered, 'week answered', 'weeks answered'))}</span></span></a>`;
+}
+
+function indexPage(people, user, q) {
+  const mine = personKey(user?.email);
+  const needle = fold(q);
+  const shown = needle
+    ? people.filter((p) => [p.display_name, p.office, p.role, p.job_title].some((field) => fold(field).includes(needle)))
+    : people;
+  const me = shown.find((p) => p.person_key === mine);
+  const cards = (me ? [personCard(me, true)] : []).concat(shown.filter((p) => p !== me).map((p) => personCard(p))).join('');
+  const search = `<form class="search" method="get" action="/people" role="search"><input type="search" name="q" value="${escapeHtml(q)}" placeholder="Search names, offices and roles" aria-label="Search people"><button type="submit">Search</button></form>`
+    + (needle ? `<p class="muted small search-note">${escapeHtml(plural(shown.length, 'person', 'people'))} matching &ldquo;${escapeHtml(q)}&rdquo; · <a href="/people">Show all</a></p>` : '');
+  const empty = needle ? '<p class="muted">Nobody matches that search.</p>' : '<p class="muted">Nobody yet.</p>';
   return shell('People',
     `<h1>People</h1><p class="lead">Everyone who has answered a Chewing the Fat survey. Open a person to see their answers week by week.</p>`
-    + (people.length ? `<div class="grid people-grid">${cards}</div>` : '<p class="muted">Nobody yet.</p>'),
+    + search + (shown.length ? `<div class="grid people-grid">${cards}</div>` : empty),
     user, STYLES);
 }
 
@@ -57,7 +81,9 @@ export function answerHtml(a) {
 
 export const qnum = (n) => (n ? `Q${n}` : '');
 
-function answersSection(rows) {
+// skipWeek: the week the latest-CTF section already shows, so it is not listed twice.
+function answersSection(rows, skipWeek = null) {
+  rows = rows.filter((r) => r.week_id !== skipWeek);
   const weeks = [];
   for (const r of rows) {
     if (!weeks.length || weeks.at(-1).week_id !== r.week_id) weeks.push({ ...r, answers: [] });
@@ -72,7 +98,7 @@ function answersSection(rows) {
       + `<span class="muted small">${escapeHtml(surveyDay(w.survey_date))}</span></div>${link}</header>`
       + `<ol class="answers">${items}</ol></article>`;
   }).join('');
-  return `<section class="person-section"><h2>Answers, week by week</h2><p class="lead muted">Newest first. Question numbers match each week's dashboard.</p><div class="stack">${cards}</div></section>`;
+  return `<section class="person-section"><h2>Answers, week by week</h2><p class="lead muted">${skipWeek ? 'Earlier weeks, newest' : 'Newest'} first. Question numbers match each week's dashboard.</p><div class="stack">${cards}</div></section>`;
 }
 
 const SEVERITY = {
@@ -99,12 +125,98 @@ function blockersSection(rows) {
   return `<section class="person-section"><h2>Blocker history</h2><p class="lead muted">From each week's "Are you blocked?" question, newest first. Answers typed into "Other" are shown as written and not counted as blocked.</p><div class="stack">${cards}</div></section>`;
 }
 
-function twinsSection(twins) {
-  if (!twins.length) return '';
-  const cards = twins.map((t) => `<a class="card twin person-link" href="${personHref(t.name_slug)}">${avatar(t.display_name, t.photo_url, 48)}`
-    + `<span class="facts"><strong>${escapeHtml(t.display_name)}</strong>`
-    + `<span class="muted small">${percent(t.agreement)}% the same over ${escapeHtml(plural(t.shared, 'shared question', 'shared questions'))}</span></span></a>`).join('');
-  return `<section class="person-section"><h2>Answers most like</h2><p class="lead muted">Opinion twins: who most often gave the same answers on the structured questions they both answered.</p><div class="grid">${cards}</div></section>`;
+const twinCard = (t) => `<a class="card twin person-link" href="${personHref(t.name_slug)}">${avatar(t.display_name, t.photo_url, 48)}`
+  + `<span class="facts"><strong>${escapeHtml(t.display_name)}</strong>`
+  + `<span class="muted small">${percent(t.agreement)}% the same over ${escapeHtml(plural(t.shared, 'shared question', 'shared questions'))}</span></span></a>`;
+
+// twins: the top 3 at TWIN_MIN or more. least: the lowest agreement, when it is not one of them.
+function twinsSection(twins, least, you) {
+  if (!twins.length && !least) return '';
+  return `<section class="person-section"><h2>Answers most like${you ? ' you' : ''}</h2>`
+    + `<p class="lead muted">Opinion twins: who most often gave the same answers on the structured questions ${you ? 'you' : 'they'} both answered.</p>`
+    + (twins.length ? `<div class="grid">${twins.map(twinCard).join('')}</div>` : `<p class="muted small">Nobody gave the same answers more than half the time.</p>`)
+    + (least ? `<h3 class="sub">Least like ${you ? 'you' : 'them'}</h3><div class="grid">${twinCard(least)}</div>` : '')
+    + '</section>';
+}
+
+// ---- The latest CTF, next to the team ----
+
+// How many of the people who answered (N/A options left out, as on the dashboards) also picked each option.
+function choiceCompare(mine, all, naOptions) {
+  const picked = parseList(mine.options_json) || [];
+  const base = all.filter((a) => {
+    const options = parseList(a.options_json) || [];
+    return options.length && !options.every((o) => naOptions.includes(o));
+  });
+  const others = base.length - 1;
+  return picked.map((option) => {
+    if (naOptions.includes(option)) return `<span class="muted small">${escapeHtml(option)}: not counted in the team's numbers</span>`;
+    if (others < 1) return '';
+    const same = base.filter((a) => (parseList(a.options_json) || []).includes(option)).length - 1;
+    const text = same > 0 ? `${plural(same, 'other person', 'other people')} of ${others} picked ${option} too` : `Nobody else of ${others} picked ${option}`;
+    return `<span class="muted small">${escapeHtml(text)}</span>`;
+  }).filter(Boolean).join('');
+}
+
+function ratingCompare(all) {
+  const values = all.map((a) => a.value_num).filter((v) => typeof v === 'number');
+  if (values.length < 2) return '';
+  const avg = values.reduce((sum, v) => sum + v, 0) / values.length;
+  return `<span class="muted small">Team average ${escapeHtml(avg.toFixed(1))} / 5 from ${escapeHtml(plural(values.length, 'person', 'people'))}</span>`;
+}
+
+function latestSection(db, week, key, who) {
+  const link = week.dashboard_slug ? `<a class="button" href="${dashboardHref(week.dashboard_slug)}">Open the dashboard</a>` : '';
+  const title = `<h2>The latest CTF: ${escapeHtml(week.topic)}</h2>`;
+  const mine = db.prepare(`SELECT a.qid, a.value_num, a.value_text, a.options_json, q.number, q.type, q.summary, q.text, q.na_options_json
+    FROM answers a LEFT JOIN questions q ON q.week_id = a.week_id AND q.qid = a.qid
+    WHERE a.week_id = ? AND a.person_key = ? ORDER BY COALESCE(q.number, 9999), a.qid`).all(week.week_id, key);
+  if (!mine.length) {
+    return `<section class="person-section latest">${title}<p class="lead muted">${escapeHtml(surveyDay(week.survey_date))}</p>`
+      + `<div class="card missed-card"><p><strong>${escapeHtml(who.missed)}</strong> ${escapeHtml(plural(week.response_count, 'person', 'people'))} answered.</p>${link}</div></section>`;
+  }
+  const byQuestion = new Map();
+  for (const a of db.prepare('SELECT qid, value_num, options_json FROM answers WHERE week_id = ?').all(week.week_id)) {
+    if (!byQuestion.has(a.qid)) byQuestion.set(a.qid, []);
+    byQuestion.get(a.qid).push(a);
+  }
+  const items = mine.map((a) => {
+    const all = byQuestion.get(a.qid) || [];
+    let compare = '';
+    if (a.type === 'rating') compare = ratingCompare(all);
+    else if (a.type === 'single-select' || a.type === 'multi-select') compare = choiceCompare(a, all, parseList(a.na_options_json) || []);
+    return `<li><span class="qnum">${escapeHtml(qnum(a.number))}</span><span class="question">${escapeHtml(a.summary || a.text || a.qid)}</span>`
+      + `${answerHtml(a)}${compare ? `<span class="compare">${compare}</span>` : ''}</li>`;
+  }).join('');
+  return `<section class="person-section latest">${title}`
+    + `<p class="lead muted">${escapeHtml(surveyDay(week.survey_date))} · ${escapeHtml(who.answersNextTo)} the ${escapeHtml(plural(week.response_count, 'person', 'people'))} who answered</p>`
+    + `<article class="card week-answers"><ol class="answers">${items}</ol>${link ? `<footer>${link}</footer>` : ''}</article></section>`;
+}
+
+// ---- Weeks missed ----
+
+// Only weeks from their first CTF on count: someone who joined later did not miss the earlier ones.
+function attendance(weeks, answered) {
+  const first = weeks.findLastIndex((w) => answered.has(w.week_id));
+  const since = first < 0 ? [] : weeks.slice(0, first + 1);
+  let streak = 0;
+  for (const w of weeks) {
+    if (!answered.has(w.week_id)) break;
+    streak += 1;
+  }
+  return { since, missed: since.filter((w) => !answered.has(w.week_id)), streak };
+}
+
+function missedSection(missed, since, who) {
+  if (!since.length) return '';
+  const total = plural(since.length, 'CTF', 'CTFs');
+  if (!missed.length) {
+    return `<section class="person-section"><h2>Weeks missed</h2><p class="lead">None. ${escapeHtml(who.subject)} answered all ${escapeHtml(total)} since ${escapeHtml(who.possessive)} first one.</p></section>`;
+  }
+  const items = missed.map((w) => `<li class="card moment"><span>${w.dashboard_slug ? `<a href="${dashboardHref(w.dashboard_slug)}">${escapeHtml(w.topic)}</a>` : escapeHtml(w.topic)}</span>`
+    + `<span class="muted small">${escapeHtml(surveyDay(w.survey_date))}</span></li>`).join('');
+  return `<section class="person-section"><h2>Weeks missed</h2><p class="lead muted">${escapeHtml(missed.length)} of ${escapeHtml(total)} since ${escapeHtml(who.possessive)} first one, newest first.</p>`
+    + `<ul class="stack answers-list">${items}</ul></section>`;
 }
 
 export function contrarianSection(stats, weeks, questions, { whose = 'their', heading = 'Answers differently from most of the team' } = {}) {
@@ -141,6 +253,18 @@ function personPage(db, person, user) {
   const twins = db.prepare(`SELECT t.shared, t.agreement, p.display_name, p.name_slug, p.photo_url
     FROM stats_twins t JOIN people p ON p.person_key = t.other_key
     WHERE t.person_key = ? AND t.agreement >= ? ORDER BY t.agreement DESC, t.shared DESC, p.display_name LIMIT 3`).all(key, TWIN_MIN);
+  const lowest = db.prepare(`SELECT t.shared, t.agreement, p.display_name, p.name_slug, p.photo_url
+    FROM stats_twins t JOIN people p ON p.person_key = t.other_key
+    WHERE t.person_key = ? AND t.shared >= ? ORDER BY t.agreement ASC, t.shared DESC, p.display_name LIMIT 1`).get(key, MIN_SHARED);
+  const least = lowest && !twins.some((t) => t.name_slug === lowest.name_slug) ? lowest : null;
+  const allWeeks = db.prepare('SELECT week_id, topic, survey_date, dashboard_slug, response_count FROM weeks ORDER BY survey_date DESC, week_id DESC').all();
+  const answered = new Set(answers.map((a) => a.week_id));
+  const { since, missed, streak } = attendance(allWeeks, answered);
+  const you = personKey(user?.email) === key;
+  const name = firstName(person.display_name) || 'They';
+  const who = you
+    ? { subject: 'You', possessive: 'your', missed: 'You missed this one.', answersNextTo: 'Your answers, next to' }
+    : { subject: name, possessive: 'their', missed: `${name} missed this one.`, answersNextTo: `${name}'s answers, next to` };
   const contrarian = db.prepare('SELECT answered, minority, score, examples_json FROM stats_contrarian WHERE person_key = ?').get(key);
   const weeks = new Map(db.prepare('SELECT week_id, topic, survey_date, dashboard_slug FROM weeks').all().map((w) => [w.week_id, w]));
   const questions = new Map(db.prepare('SELECT week_id, qid, number, type, summary, text FROM questions').all().map((q) => [`${q.week_id}/${q.qid}`, q]));
@@ -151,10 +275,17 @@ function personPage(db, person, user) {
     : '';
   const head = `<div class="person-head">${avatar(person.display_name, person.photo_url, 96)}<div><h1>${escapeHtml(person.display_name)}</h1>`
     + (line ? `<p>${escapeHtml(line)}</p>` : '')
-    + `<p class="muted small">Answered ${escapeHtml(plural(person.weeks_answered, 'week', 'weeks'))}${profile}</p></div></div>`;
+    + `<p class="muted small">Answered ${escapeHtml(plural(person.weeks_answered, 'week', 'weeks'))}`
+    + (since.length ? ` · ${escapeHtml(answered.size)} of ${escapeHtml(plural(since.length, 'CTF', 'CTFs'))} since ${who.possessive} first` : '')
+    + (streak > 1 ? ` · ${escapeHtml(streak)} in a row` : '')
+    + `${profile}</p></div></div>`;
   return shell(person.display_name,
     `<nav class="subnav"><a href="/people">All people</a></nav>${head}`
-    + twinsSection(twins) + contrarianSection(contrarian, weeks, questions) + blockersSection(blockers) + answersSection(answers),
+    + (allWeeks.length && since.length ? latestSection(db, allWeeks[0], key, who) : '')
+    + twinsSection(twins, least, you)
+    + contrarianSection(contrarian, weeks, questions, you ? { whose: 'your', heading: 'Where you went against the team' } : {})
+    + missedSection(missed, since, who)
+    + blockersSection(blockers) + answersSection(answers, allWeeks.length && answered.has(allWeeks[0].week_id) ? allWeeks[0].week_id : null),
     user, STYLES);
 }
 
@@ -165,10 +296,10 @@ const notFound = (user) => shell('Person not found',
 export const routes = [{
   name: 'people',
   match: segmentMatcher('people', 'nameSlug'),
-  async handle({ user, db, params }) {
+  async handle({ user, db, params, url }) {
     if (!db) return { status: 200, html: noHistoryPage(user) };
     try {
-      return render(db, user, params);
+      return render(db, user, params, (url?.searchParams.get('q') || '').trim().slice(0, 100));
     } catch (err) {
       // A walrus.db that opens but cannot be read is treated like a missing one.
       console.warn(`walrus.db unreadable on /people: ${err.message}`);
@@ -178,11 +309,11 @@ export const routes = [{
 }];
 
 // The page for /people or /people/{nameSlug}; throws when walrus.db cannot be read.
-function render(db, user, params) {
+function render(db, user, params, q = '') {
   if (params.nameSlug === undefined) {
-    const people = db.prepare(`SELECT display_name, name_slug, photo_url, office, role, weeks_answered
+    const people = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, weeks_answered
       FROM people ORDER BY display_name COLLATE NOCASE, name_slug`).all();
-    return { status: 200, html: indexPage(people, user) };
+    return { status: 200, html: indexPage(people, user, q) };
   }
   const person = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, ssw_people_slug, weeks_answered
     FROM people WHERE name_slug = ?`).get(params.nameSlug);

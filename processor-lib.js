@@ -25,6 +25,8 @@ function loadConsolidatedMeta(slug, root = process.cwd()) {
         verdict: String(exec.overallVerdict || '').replace(/\s+/g, ' ').trim(),
         video: (m.videoWatched || {}).title || null,
         bullets,
+        blockers: c.blockers || null,
+        consolidatedPath: f,
       };
     } catch {
       return {};
@@ -37,15 +39,29 @@ function loadConsolidatedMeta(slug, root = process.cwd()) {
 // Logic App just sends one field — no workflow-side logic.
 // The HTML layout lives in templates/email.html (standard SSW format); we only
 // fill placeholders here so the design is editable without touching code.
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// The SSW logo is published at the web root by upload-dashboard.js; reference it
+// by absolute URL (email clients strip data URIs). Derived from the deploy origin.
+function logoBlockFor(dashboardUrl) {
+  let logoUrl = null;
+  try { if (dashboardUrl) logoUrl = new URL(dashboardUrl).origin + '/ssw-logo.png'; } catch { /* leave null */ }
+  return logoUrl
+    ? `<img src="${esc(logoUrl)}" alt="SSW" width="120" style="display:block;height:auto;border:0;outline:none;text-decoration:none" />`
+    : `<span style="font-size:20px;font-weight:800;color:#333333;letter-spacing:1px">SSW</span>`;
+}
+
+// Strip the leading doc comment FIRST — it lists the same {{PLACEHOLDER}} names,
+// and a naive first-match .replace() would fill those instead of the real ones.
+function loadEmailTemplate(name) {
+  return fs.readFileSync(path.join(__dirname, 'templates', name), 'utf8')
+    .replace(/^\s*<!--[\s\S]*?-->\s*/, '');
+}
+
 function buildEmail(surveyName, dashboardUrl, meta, { recapIncluded = false } = {}) {
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const topic = meta.topic || surveyName;
   // Meta line: response count only. (No A-F grade — that lives on the dashboard's verdict.)
   const metaLine = meta.responseCount ? `${meta.responseCount} responses` : '';
-  // The SSW logo is published at the web root by upload-dashboard.js; reference it
-  // by absolute URL (email clients strip data URIs). Derived from the deploy origin.
-  let logoUrl = null;
-  try { if (dashboardUrl) logoUrl = new URL(dashboardUrl).origin + '/ssw-logo.png'; } catch { /* leave null */ }
 
   const message = [
     `${topic} — Digesting the Fat`,
@@ -56,19 +72,12 @@ function buildEmail(surveyName, dashboardUrl, meta, { recapIncluded = false } = 
     `— SSW · Chewing the Fat`,
   ].filter(Boolean).join('\n\n');
 
-  const logoBlock = logoUrl
-    ? `<img src="${esc(logoUrl)}" alt="SSW" width="120" style="display:block;height:auto;border:0;outline:none;text-decoration:none" />`
-    : `<span style="font-size:20px;font-weight:800;color:#333333;letter-spacing:1px">SSW</span>`;
   const verdictBlock = meta.verdict
     ? `<tr><td style="padding:0 0 20px;font-size:15px;line-height:1.5;color:#333333">${esc(meta.verdict)}</td></tr>`
     : '';
 
-  // Strip the leading doc comment FIRST — it lists the same {{PLACEHOLDER}} names,
-  // and a naive first-match .replace() would fill those instead of the real ones.
-  const tpl = fs.readFileSync(path.join(__dirname, 'templates', 'email.html'), 'utf8')
-    .replace(/^\s*<!--[\s\S]*?-->\s*/, '');
-  const emailHtml = tpl
-    .replace('{{LOGO_BLOCK}}', logoBlock)
+  const emailHtml = loadEmailTemplate('email.html')
+    .replace('{{LOGO_BLOCK}}', logoBlockFor(dashboardUrl))
     .replace('{{TOPIC}}', esc(topic))
     .replace('{{META}}', esc(metaLine))
     .replace('{{VERDICT_BLOCK}}', verdictBlock)
@@ -79,14 +88,140 @@ function buildEmail(surveyName, dashboardUrl, meta, { recapIncluded = false } = 
   return { message, emailHtml };
 }
 
+// Same tones as the dashboard's Blockers tab: red-50 for more than a day, amber-50
+// for a few hours, white for about an hour, grey when the answer states no duration.
+const BLOCKER_TONE = {
+  high: { bg: '#FEF2F2', border: '#CD4242' },
+  moderate: { bg: '#FFFBEB', border: '#F59E0B' },
+  low: { bg: '#FFFFFF', border: '#D4D4D8' },
+  none: { bg: '#F4F4F5', border: '#A1A1AA' },
+};
+
+const card = (bg, border, inner) => '<tr><td style="padding:0 0 10px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">'
+  + `<tr><td style="background:${bg};border-left:4px solid ${border};padding:12px 14px">${inner}</td></tr></table></td></tr>`;
+
+function blockedCard(p, { showBlocker = false } = {}) {
+  const tone = BLOCKER_TONE[p.severity] || BLOCKER_TONE.none;
+  const badge = p.severityLabel
+    ? ` <span style="font-size:12px;font-weight:400;color:#71717A">· ${esc(p.severityLabel)}</span>` : '';
+  const by = showBlocker
+    ? `<div style="font-size:13px;color:#71717A">Blocked by <strong style="color:#333333">${esc(displayName(p.blockedBy))}</strong></div>` : '';
+  const words = p.detail
+    ? `<div style="padding-top:6px;font-size:14px;line-height:1.5;color:#333333;word-break:break-word;overflow-wrap:anywhere">&ldquo;${esc(p.detail)}&rdquo;</div>`
+    : '<div style="padding-top:6px;font-size:13px;color:#71717A">No detail given. Worth asking them.</div>';
+  return card(tone.bg, tone.border,
+    `<div style="font-size:15px;font-weight:600;color:#1A1A1A">${esc(displayName(p.respondent))}${badge}</div>${by}${words}`);
+}
+
+// Forms display names carry an org tag ("Jo Bloggs [SSW]"); emails show the person.
+const displayName = (n) => String(n || '').replace(/\s*\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+
+const plural = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
+
+// The blocker emails: one to each person doing the blocking, listing only the
+// people they block, in those people's own words. Built from consolidated.json →
+// blockers (extracted from the raw file in code, no agent).
+//   role 'owner'     → whoever the standing question is asked in the voice of (Adam);
+//                      the Logic App holds that address
+//   role 'person'    → a colleague matched by name; `to` is their address from the raw file
+//   role 'unmatched' → blocks with no known blocker, for the Bench Masters to chase
+// `contacts` maps a matched name to its address (templates/blocker-contacts.py).
+// Returns [] when the survey has no standing blocked question or nobody is blocked.
+function buildBlockerEmails(dashboardUrl, meta, contacts = {}) {
+  const b = meta.blockers;
+  if (!b) return [];
+  const owner = b.blockedBy || 'the person who asked';
+  const people = Array.isArray(b.people) ? b.people : [];
+  const review = Array.isArray(b.needsReview) ? b.needsReview : [];
+  const link = dashboardUrl ? `${dashboardUrl}#blockers` : '#';
+  const topic = meta.topic ? `Chewing the Fat · ${meta.topic}` : 'Chewing the Fat';
+
+  const ownerBlocks = people.filter((p) => p.byOwner);
+  const byName = new Map();
+  const unmatched = [];
+  for (const p of people.filter((x) => !x.byOwner)) {
+    const reachable = (p.blockedByNames || []).filter((n) => contacts[n]);
+    if (!reachable.length) { unmatched.push(p); continue; }
+    // one block can name two people; each of them gets it
+    for (const n of reachable) {
+      if (!byName.has(n)) byName.set(n, []);
+      byName.get(n).push(p);
+    }
+  }
+
+  const render = ({ title, metaLine, rows, intro }) => loadEmailTemplate('blockers-email.html')
+    .replace('{{LOGO_BLOCK}}', logoBlockFor(dashboardUrl))
+    .replace('{{TITLE}}', esc(title))
+    .replace('{{TOPIC}}', esc(topic))
+    .replace('{{META}}', esc(metaLine))
+    .replace('{{PEOPLE_BLOCK}}', () => (intro || '') + rows)
+    .replace(/\{\{DASHBOARD_URL\}\}/g, esc(link))
+    .replace('{{BUTTON_LABEL}}', 'View the full report')
+    .replace('{{FOOTER}}', 'SSW &middot; Chewing the Fat');
+
+  const forBlocker = (name, blocks) => ({
+    subject: `Blocked by ${displayName(name)}`,
+    html: render({
+      title: `You are blocking ${plural(blocks.length)}`,
+      metaLine: "They said so in this week's form. Please get in touch with them.",
+      rows: blocks.map((p) => blockedCard(p)).join(''),
+    }),
+  });
+
+  const emails = [];
+  if (ownerBlocks.length) emails.push({ role: 'owner', to: [], name: owner, ...forBlocker(owner, ownerBlocks) });
+  for (const [name, blocks] of byName) {
+    emails.push({ role: 'person', to: [{ emailAddress: { address: contacts[name] } }], name, ...forBlocker(name, blocks) });
+  }
+
+  const loose = unmatched.length + review.length;
+  if (loose) {
+    const rows = unmatched.map((p) => blockedCard(p, { showBlocker: true })).join('')
+      + (review.length
+        ? '<tr><td style="padding:14px 0 4px;font-size:16px;font-weight:700;color:#1A1A1A">Typed their own answer. Read these</td></tr>'
+          + '<tr><td style="padding:0 0 10px;font-size:13px;color:#71717A">The words often contradict the answer they start with, so a person decides what they mean.</td></tr>'
+          + review.map((r) => card('#FFFBEB', '#F59E0B',
+            `<div style="font-size:15px;font-weight:600;color:#1A1A1A">${esc(displayName(r.respondent))}</div>`
+            + `<div style="font-size:14px;color:#333333">${esc(r.answer)}</div>`
+            + (r.detail ? `<div style="padding-top:4px;font-size:14px;color:#52525B;word-break:break-word;overflow-wrap:anywhere">${esc(r.detail)}</div>` : ''))).join('')
+        : '');
+    emails.push({
+      role: 'unmatched', to: [], name: 'Bench Masters',
+      subject: 'Blocked by someone we could not identify',
+      html: render({
+        title: 'Blocks with no known blocker',
+        metaLine: 'The form did not name a colleague we could email. Please find out who it is.',
+        rows,
+      }),
+    });
+  }
+  return emails;
+}
+
 // The recap video is parked until SSW has an ElevenLabs key: it needs both the
 // explicit switch (Bicep `recapEnabled`) and the key loaded from Key Vault.
 function shouldRecordRecap(env) {
   return env.WALRUS_RECAP_ENABLED === 'true' && Boolean(env.ELEVENLABS_API_KEY);
 }
 
+// The named blockers' addresses, read back from the raw survey file by
+// templates/blocker-contacts.py. Kept in memory only: consolidated.json and the
+// dashboard never hold addresses. A failure returns {} and those blocks go to
+// the Bench Masters' "no known blocker" email instead.
+function loadBlockerContacts(rawPath, consolidatedPath, run = require('child_process').execFileSync) {
+  if (!rawPath || !consolidatedPath) return {};
+  try {
+    const out = run('python3', [path.join(__dirname, 'templates', 'blocker-contacts.py'), rawPath, consolidatedPath],
+      { encoding: 'utf8', timeout: 60000 });
+    return JSON.parse(out) || {};
+  } catch (err) {
+    console.warn(`[processor] Could not read blocker addresses: ${err.message}`);
+    return {};
+  }
+}
+
 // The result the Logic App reads back from survey-results/{RESULT_BLOB}.
-function buildResultPayload({ notificationType, surveyName, fileName, dashboardUrl, meta = {}, email = {}, error, historyWarning }) {
+function buildResultPayload({ notificationType, surveyName, fileName, dashboardUrl, meta = {}, email = {}, blockerEmails = [], error, historyWarning }) {
   return {
     notificationType,
     surveyName,
@@ -97,6 +232,8 @@ function buildResultPayload({ notificationType, surveyName, fileName, dashboardU
     grade: meta.grade || null,
     message: email.message || null,
     emailHtml: email.emailHtml || null,
+    // one email per blocker (see buildBlockerEmails); [] sends none
+    blockerEmails: blockerEmails || [],
     error: error || null,
     // set when the week could not be stored or the cross-survey DB not rebuilt;
     // the dashboard and email are unaffected
@@ -344,6 +481,8 @@ async function recordHistory({ persist, rebuild, timeoutMs = HISTORY_TIMEOUT_MS,
 module.exports = {
   loadConsolidatedMeta,
   buildEmail,
+  buildBlockerEmails,
+  loadBlockerContacts,
   shouldRecordRecap,
   buildResultPayload,
   writeResult,

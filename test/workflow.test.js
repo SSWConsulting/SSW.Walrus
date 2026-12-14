@@ -73,6 +73,15 @@ test('test_monday_schedule_calls_the_week_run_with_email', () => {
   assert.deepEqual(call.runAfter, { Survey_date: ['Succeeded'] });
 });
 
+test('test_week_run_replies_at_once_so_the_schedule_call_succeeds', () => {
+  // A Workflow action fails with NestedWorkflowDoesNotContainResponseAction when the
+  // called workflow never replies. 200, not 202: a 202 makes the caller poll.
+  const reply = def.actions.Accepted;
+  assert.equal(reply.type, 'Response');
+  assert.equal(reply.inputs.statusCode, 200);
+  assert.deepEqual(reply.runAfter, { Survey_date: ['Succeeded'] });
+});
+
 test('test_survey_date_is_most_recent_friday_in_aest', () => {
   // dayOfWeek: Sun=0 … Sat=6. (day + 2) % 7 is the days back to Friday: Mon → 3.
   const date = weekly.actions.Survey_date.inputs;
@@ -215,7 +224,8 @@ test('test_email_and_done_marker_only_when_asked', () => {
   assert.equal(emails.length, 1);
 });
 
-const MAIL = ['Send_result_email', 'Send_mark_done_alert', 'Send_run_alert', 'Alert_on_failure', 'Send_no_file_notice'];
+const ALERTS = ['Send_mark_done_alert', 'Send_run_alert', 'Alert_on_failure', 'Send_no_file_notice'];
+const MAIL = ['Send_result_email', 'Send_blocker_email', ...ALERTS];
 
 test('test_every_email_goes_through_graph_from_the_shared_mailbox', () => {
   assert.ok(!JSON.stringify(def).includes('office365'), 'no Outlook connection: it sends as a person');
@@ -231,7 +241,8 @@ test('test_every_email_goes_through_graph_from_the_shared_mailbox', () => {
   const result = findAction(def, 'Send_result_email').inputs.body.message;
   assert.equal(result.toRecipients, "@parameters('resultTo')");
   assert.equal(result.bccRecipients, "@parameters('resultBcc')");
-  for (const name of MAIL.slice(1)) {
+  assert.equal(result.subject, "CTF Results - @{outputs('Survey_date')} - @{body('Get_result')?['topic']}");
+  for (const name of ALERTS) {
     assert.equal(findAction(def, name).inputs.body.message.toRecipients, "@parameters('alertTo')", name);
   }
 });
@@ -242,4 +253,27 @@ test('test_only_mail_actions_use_the_mail_identity', () => {
     const usesMail = action.inputs.authentication.identity === "@parameters('mailIdentityId')";
     assert.equal(usesMail, MAIL.includes(name), name);
   }
+});
+
+test('test_each_blocker_gets_their_own_email_after_the_result', () => {
+  const gate = findAction(def, 'Email_requested');
+  const loop = gate.actions.Send_blocker_emails;
+  assert.equal(loop.type, 'Foreach');
+  assert.deepEqual(loop.runAfter, { Send_result_email: ['Succeeded'] });
+  assert.equal(loop.foreach, "@coalesce(body('Get_result')?['blockerEmails'], json('[]'))");
+  const msg = loop.actions.Send_blocker_email.inputs.body.message;
+  const it = "items('Send_blocker_emails')";
+  // dev mode redirects every one; else Adam for "Yes", the Bench Masters for no
+  // known blocker, and the blocker's own address for everyone else
+  assert.equal(msg.toRecipients, `@if(empty(parameters('blockersRedirectTo')), if(equals(${it}?['role'], 'owner'), parameters('blockersOwnerTo'), if(equals(${it}?['role'], 'unmatched'), parameters('blockersCc'), ${it}?['to'])), parameters('blockersRedirectTo'))`);
+  assert.equal(msg.ccRecipients, `@if(or(not(empty(parameters('blockersRedirectTo'))), equals(${it}?['role'], 'unmatched')), json('[]'), parameters('blockersCc'))`);
+  assert.equal(msg.bccRecipients, undefined, 'never Bcc the whole company with who is blocked');
+  assert.equal(msg.body.content, `@{${it}?['html']}`);
+  assert.equal(msg.subject, `CTF Blockers - @{outputs('Survey_date')} - @{${it}?['subject']}`);
+  for (const name of ['blockersOwnerTo', 'blockersCc', 'blockersRedirectTo']) {
+    assert.equal(def.parameters[name].type, 'Array', name);
+  }
+  // the done marker follows the result email alone, so a failed blocker email
+  // never makes a re-run send the all-staff result again
+  assert.deepEqual(gate.actions.Mark_done.runAfter, { Send_result_email: ['Succeeded'] });
 });

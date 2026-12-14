@@ -89,6 +89,17 @@ def main():
     other = [p for p in b["people"] if p["blockedBy"] != OWNER][0]
     assert other["respondent"] == "Dev Patel"
     assert other["blockedBy"] == "Erin Fox", other["blockedBy"]
+    assert other["blockedByNames"] == ["Erin Fox"] and other["byOwner"] is False, other
+    assert b["people"][0]["byOwner"] is True and b["people"][0]["blockedByNames"] == []
+
+    # the blocker emails read each blocker's address back from the raw file
+    cs = importlib.util.spec_from_file_location(
+        "contacts", os.path.join(os.path.dirname(__file__), "blocker-contacts.py"))
+    ct = importlib.util.module_from_spec(cs)
+    cs.loader.exec_module(ct)
+    assert ct.contacts(rows, b) == {"Erin Fox": "erin@example.com"}, ct.contacts(rows, b)
+    assert "personKey" in other and "erin@example.com" not in str(b), "no address in consolidated.json"
+    assert ct.contacts(rows, None) == {}
     # ...and that option states no duration, so it gets no invented severity
     assert other["severity"] is None and other["severityLabel"] == "", other
 

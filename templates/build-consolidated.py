@@ -716,15 +716,20 @@ def extract_blockers(rows, blocked_by=None):
         if kind not in ("yes", "other-person"):
             continue
         severity, severity_label = _blocked_severity(ans)
+        named = [] if kind == "yes" else _names_in(detail, roster, unique_firsts)
         if kind == "yes":
             blocked_by_who = owner
         else:
-            named = _names_in(detail, roster, unique_firsts)
             blocked_by_who = ", ".join(named) if named else "Someone else"
         people.append({
             "respondent": name or "—",
             "personKey": key,
             "blockedBy": blocked_by_who,
+            # True when they picked the form's own "Yes" (blocked by the owner);
+            # blockedByNames are the roster names matched in their words, which
+            # the blocker emails look up in the raw file to reach each blocker.
+            "byOwner": kind == "yes",
+            "blockedByNames": named,
             "severity": severity,
             "severityLabel": severity_label,
             "answer": ans,

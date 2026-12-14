@@ -312,6 +312,16 @@ never records who "me" is, so without that flag the group is labelled neutrally.
 blocking me", the colleague is named only when they appear in the free-text answer AND match the
 survey's own roster; a bare first name resolves only when exactly one person in the survey has it.
 
+**The blocker emails.** After the result email, each person doing the blocking gets their own email
+that lists only the people they block, in those people's words, Cc the Bench Masters. Subject:
+`CTF Blockers - {date} - Blocked by {name}`. A "Yes" (blocked
+by the form's owner) goes to `blockersOwnerEmailTo` (Adam). Blocks with no colleague we can email, and
+"Other" answers, go in one email to the Bench Masters (`blockersEmailCc`). A blocker's address comes from
+the raw file through `templates/blocker-contacts.py` and stays in memory: never write it to
+`consolidated.json` or the dashboard. `buildBlockerEmails()` in `processor-lib.js` builds them with
+`templates/blockers-email.html`. With `emailMode=dev` all of them go to `resultEmailTo` only. A week
+with nobody blocked sends none. Never Bcc them to all staff.
+
 **This section is current-week only.** It reports what this one form says. It does not know that a person
 has raised the same block for 23 weeks running — that needs cross-week state and is not built.
 

@@ -1,0 +1,38 @@
+<!--
+  SSW "Chewing the Fat" blocker email — one to each person doing the blocking, Cc the Bench Masters,
+  plus one to the Bench Masters for blocks with no known blocker. Same shell as email.html.
+  Filled by processor-lib.js buildBlockerEmails() from consolidated.json → blockers.
+
+  Rules for editing:
+  - Table-based + inline styles ONLY (Outlook ignores <style>, flexbox, grid, border-radius/box-shadow — those degrade gracefully).
+  - Who is blocked, by whom, and their own words. No commentary: the data comes from the raw file in code.
+  - Placeholders: {{LOGO_BLOCK}} {{TITLE}} {{TOPIC}} {{META}} {{PEOPLE_BLOCK}} {{DASHBOARD_URL}} {{BUTTON_LABEL}} {{FOOTER}}
+-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#fafafa;margin:0;padding:0">
+  <tr>
+    <td align="center" style="padding:32px 16px">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px;background:#ffffff;border:1px solid rgba(0,0,0,0.08);border-radius:8px;box-shadow:0px 2px 4px rgba(0,0,0,0.04),0px 4px 8px rgba(0,0,0,0.03)">
+        <tr>
+          <td style="padding:32px 36px">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:'Inter','Segoe UI',Arial,Helvetica,sans-serif;color:#333333">
+              <tr><td style="padding:0 0 18px;border-bottom:1px solid #EEEEEE">{{LOGO_BLOCK}}</td></tr>
+              <tr><td style="padding:22px 0 1px;font-size:23px;font-weight:700;line-height:1.25;color:#1A1A1A">{{TITLE}}</td></tr>
+              <tr><td style="padding:0 0 2px;font-size:14px;font-weight:600;color:#CD4242">{{TOPIC}}</td></tr>
+              <tr><td style="padding:0 0 18px;font-size:14px;color:#71717A">{{META}}</td></tr>
+              {{PEOPLE_BLOCK}}
+              <tr><td style="padding:12px 0 16px">
+                <a href="{{DASHBOARD_URL}}" style="background:#CD4242;color:#ffffff;text-decoration:none;padding:12px 26px;border-radius:6px;font-weight:600;font-size:15px;display:inline-block">{{BUTTON_LABEL}}</a>
+              </td></tr>
+              <tr><td style="padding:0;font-size:12px;line-height:1.5;color:#A1A1AA;word-break:break-all">
+                <a href="{{DASHBOARD_URL}}" style="color:#A1A1AA;text-decoration:underline">{{DASHBOARD_URL}}</a>
+              </td></tr>
+            </table>
+          </td>
+        </tr>
+      </table>
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:600px">
+        <tr><td style="padding:16px 6px 0;font-size:12px;color:#A1A1AA;font-family:'Inter','Segoe UI',Arial,Helvetica,sans-serif">{{FOOTER}}</td></tr>
+      </table>
+    </td>
+  </tr>
+</table>

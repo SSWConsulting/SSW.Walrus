@@ -18,6 +18,8 @@ const { BlobServiceClient } = require('@azure/storage-blob');
 const {
   loadConsolidatedMeta,
   buildEmail,
+  buildBlockerEmails,
+  loadBlockerContacts,
   shouldRecordRecap,
   buildResultPayload,
   writeResult,
@@ -168,6 +170,8 @@ async function main() {
     // composes the body from the digest so the workflow needs no logic.
     const meta = loadConsolidatedMeta(deployedSlug);
     const email = buildEmail(deployedSlug, dashboardUrl, meta, { recapIncluded });
+    const blockerEmails = buildBlockerEmails(dashboardUrl, meta,
+      meta.blockers ? loadBlockerContacts(localPath, meta.consolidatedPath) : {});
     await writeResult(results, resultBlob, buildResultPayload({
       notificationType: 'completed',
       surveyName: deployedSlug,
@@ -175,6 +179,7 @@ async function main() {
       dashboardUrl,
       meta,
       email,
+      blockerEmails,
       historyWarning: history.warning,
     }));
     console.log(`[processor] Wrote result ${RESULTS_CONTAINER}/${resultBlob}`);

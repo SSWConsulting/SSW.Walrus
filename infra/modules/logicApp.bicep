@@ -2,6 +2,8 @@
 // - logic-{project}-{env}-run processes one week, given its date: the export from the
 //   SharePoint folder -> survey-inbox blob -> start the Container App Job -> wait -> read
 //   survey-results/{run}.json -> (only when asked) email + survey-results/processed/{file}.json.
+//   When the survey carries the standing blocked question, each blocker gets an email
+//   listing who they block (Cc the Bench Masters).
 //   Email goes through Microsoft Graph sendMail from a shared mailbox, as the mail identity.
 //   Definition: ../logicapp/workflow.json. The re-run GitHub Action calls it for past weeks.
 // - logic-{project}-{env} is the Monday 8am AEST schedule: it works out last Friday and
@@ -47,6 +49,15 @@ param alertEmailTo array
 @description('Result email Bcc recipients (empty in dev mode)')
 param resultEmailBcc array
 
+@description('Who gets the blocker email for the standing question\'s own "Yes" (Adam: the form is in his voice)')
+param blockersOwnerTo array
+
+@description('Bench Masters: Cc on every blocker email, and To on the "no known blocker" one')
+param blockersCc array
+
+@description('Non-empty (dev mode): every blocker email goes only here, with no Cc')
+param blockersRedirectTo array
+
 @description('Run on the Monday schedule (false keeps the schedule disabled, e.g. staging). The run workflow stays enabled so a week can be run by hand.')
 param scheduleEnabled bool
 
@@ -59,6 +70,9 @@ var sharePointConnectionName = 'conn-sharepoint-${project}-${environment}'
 var resultRecipients = [for address in resultEmailTo: { emailAddress: { address: address } }]
 var alertRecipients = [for address in alertEmailTo: { emailAddress: { address: address } }]
 var resultBccRecipients = [for address in resultEmailBcc: { emailAddress: { address: address } }]
+var blockersOwnerRecipients = [for address in blockersOwnerTo: { emailAddress: { address: address } }]
+var blockersCcRecipients = [for address in blockersCc: { emailAddress: { address: address } }]
+var blockersRedirectRecipients = [for address in blockersRedirectTo: { emailAddress: { address: address } }]
 
 resource runWorkflow 'Microsoft.Logic/workflows@2019-05-01' = {
   name: 'logic-${project}-${environment}-run'
@@ -95,6 +109,9 @@ resource runWorkflow 'Microsoft.Logic/workflows@2019-05-01' = {
       resultTo: { value: resultRecipients }
       alertTo: { value: alertRecipients }
       resultBcc: { value: resultBccRecipients }
+      blockersOwnerTo: { value: blockersOwnerRecipients }
+      blockersCc: { value: blockersCcRecipients }
+      blockersRedirectTo: { value: blockersRedirectRecipients }
     }
   }
   tags: costCategoryTag

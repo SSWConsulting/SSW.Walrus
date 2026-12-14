@@ -10,12 +10,11 @@ import { routes as historyApi } from './history-api.js';
 import { routes as compare } from './compare.js';
 import { routes as rules } from './rules.js';
 import { routes as insights } from './insights.js';
-import { routes as me } from './me.js';
 
-export const pageRoutes = [...surveys, ...people, ...historyApi, ...compare, ...rules, ...insights, ...me];
+export const pageRoutes = [...surveys, ...people, ...historyApi, ...compare, ...rules, ...insights];
 
 // Path names a dashboard can never use (upload-dashboard.js refuses them too).
-export const RESERVED_SLUGS = ['people', 'rules', 'compare', 'insights', 'wrapped', 'me', 'api', 'auth', 'assets', 'healthz'];
+export const RESERVED_SLUGS = ['people', 'rules', 'compare', 'insights', 'wrapped', 'api', 'auth', 'assets', 'healthz'];
 
 export function matchRoute(pathname) {
   for (const route of pageRoutes) {

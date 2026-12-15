@@ -22,4 +22,4 @@ param blockersOwnerEmailTo = [ 'AdamCogan@ssw.com.au' ]
 param blockersEmailCc = [ 'SSWBenchMasters@ssw.com.au' ]
 // YakShaver Anywhere "Report a bug" widget (docs/how-it-works.md). Public key, from the YakShaver
 // portal's widget for this repo. Empty = widget off.
-param portalYakShaverEmbedKey = ''
+param portalYakShaverEmbedKey = 'yak_pub_dee2c4a259620bb033b43e46948daea4'

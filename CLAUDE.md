@@ -289,6 +289,10 @@ The uncurated view, for anyone who wants the data rather than the story. The cha
 
 The top bar starts with an **"All surveys"** button (an arrow only on phones) linking to `/`, the portal's list of every survey. It is hidden until `/auth/me` answers, like the account bar: on surge or a local file `/` is not the portal.
 
+### Report a bug (YakShaver Anywhere)
+
+Signed-in portal pages and dashboards show YakShaver's **"Report a bug"** button (bottom right). A recording becomes an issue in the Walrus backlog. The dashboard holds **no key**: `/auth/me` returns `yakshaver: {scriptUrl, key}` only when the portal has `YAKSHAVER_EMBED_KEY`, and the page then loads `portal/public/yakshaver.js`, which loads YakShaver's `embed.js`. So the widget never shows on surge or a local file. The template carries only the `walrus-survey` / `walrus-date` metas for the context. The context names the place (page, path, survey, date, chapter), **never the person or any answer**, because the backlog is a public repo. Details: [`docs/how-it-works.md`](docs/how-it-works.md#report-a-bug-yakshaver-anywhere).
+
 ### Blockers (below the divider, after People)
 
 Present **only** when the survey carries the standing blocked question. The nav item, the mobile

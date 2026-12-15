@@ -20,3 +20,6 @@ param allStaffEmailBcc = [ 'SSWAll@ssw.com.au' ]
 // in dev mode they all go to resultEmailTo.
 param blockersOwnerEmailTo = [ 'AdamCogan@ssw.com.au' ]
 param blockersEmailCc = [ 'SSWBenchMasters@ssw.com.au' ]
+// YakShaver Anywhere "Report a bug" widget (docs/how-it-works.md). Public key, from the YakShaver
+// portal's widget for this repo. Empty = widget off.
+param portalYakShaverEmbedKey = ''

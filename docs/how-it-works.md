@@ -312,14 +312,17 @@ backlog item. It is the same widget as in SSW TimePro.
 - **CSP:** when the key is set, the portal page CSP adds the widget origin to `script-src` and
   `frame-src`. `embed.js` styles its button with `adoptedStyleSheets`, so `style-src 'self'` stays.
   Dashboards are served with `frame-ancestors 'self'` only, so they need no change.
-- **Context on the work item:** `app`, `page` (portal or dashboard), `path`, `viewport`, and on a
-  dashboard `survey`, `surveyDate` and `chapter` (from the `walrus-survey` / `walrus-date` metas
-  and the URL hash). A chapter change during a recording adds a context event. No email, name or
-  answer goes in, because `SSWConsulting/SSW.Walrus` is a public repo. The recording itself
-  shows the screen, so tell reporters not to record people's answers when the backlog is public.
-- **Limits:** a full page load (the portal's nav links) ends an inline recording. Dashboard
-  chapters are hash links, so a recording carries on across them. Phones get YakShaver's upload
-  fallback, not screen capture.
+- **Recorder window:** `yakshaver.js` sets `data-yak-recording-surface="window"`. "Start
+  recording" opens a small YakShaver window, the reporter shares the Walrus tab, and they stop and
+  review in that window. Every portal link is a full page load, which ends an inline recording, so
+  the window lets a reporter move across pages while they record. Keep the recorder window open
+  until you stop.
+- **No context:** YakShaver takes host context (`setContextCallbacks`, `attachContext`) only from
+  the inline recorder, so Walrus sends none. The recording and the reporter's words say where the
+  problem is. The backlog `SSWConsulting/SSW.Walrus` is a public repo, and the recording shows the
+  screen, so tell reporters not to record people's answers.
+- **Limits:** the browser must allow the popup (it opens from the click, so it normally does).
+  Phones get YakShaver's upload fallback, not screen capture.
 
 ---
 

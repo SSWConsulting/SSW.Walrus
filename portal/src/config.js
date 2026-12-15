@@ -8,6 +8,19 @@ function httpsOrigin(value, name) {
   return url;
 }
 
+const YAKSHAVER_EMBED_URL = 'https://portal.yakshaver.ai/embed.js';
+
+// YakShaver Anywhere is off until a widget key is set. The key is a public one (yak_pub_...): YakShaver
+// limits it to the widget's allowed origins, so it is safe in the page source.
+function yakShaverConfig(env) {
+  const key = (env.YAKSHAVER_EMBED_KEY || '').trim();
+  if (!key) return null;
+  if (!/^yak_pub_[A-Za-z0-9]+$/.test(key)) throw new Error('YAKSHAVER_EMBED_KEY must be a public yak_pub_ key');
+  const url = new URL(env.YAKSHAVER_EMBED_URL || YAKSHAVER_EMBED_URL);
+  if (url.protocol !== 'https:' || url.username || url.password) throw new Error('YAKSHAVER_EMBED_URL must be an HTTPS URL');
+  return { scriptUrl: url.href, key, origin: url.origin };
+}
+
 export function loadConfig(env = process.env) {
   for (const name of ['PORTAL_ORIGIN', 'DASHBOARD_STORAGE_ACCOUNT', 'PORTAL_SESSION_KEY']) {
     if (!env[name]) throw new Error(`${name} is required`);
@@ -39,6 +52,7 @@ export function loadConfig(env = process.env) {
     // Local copy of walrus.db. App Service keeps /tmp per instance, which is all this needs.
     warehousePath: env.WALRUS_DB_PATH || '/tmp/walrus.db',
     sessionKey,
+    yakShaver: yakShaverConfig(env),
     port: Number(env.PORT || 8080),
   };
 }

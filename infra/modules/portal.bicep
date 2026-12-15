@@ -45,6 +45,9 @@ param identityServerIssuer string
 @description('OIDC client ID registered in SSW IdentityServer')
 param oidcClientId string
 
+@description('YakShaver Anywhere public widget key (yak_pub_...). Empty = no "Report a bug" widget.')
+param yakShaverEmbedKey string = ''
+
 @description('Log Analytics workspace that receives the portal console and HTTP logs')
 param logAnalyticsWorkspaceId string
 
@@ -102,6 +105,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'PORTAL_ALIAS_HOSTS', value: originHost == defaultHost ? '' : defaultHost }
         { name: 'OIDC_ISSUER', value: identityServerIssuer }
         { name: 'OIDC_CLIENT_ID', value: oidcClientId }
+        { name: 'YAKSHAVER_EMBED_KEY', value: yakShaverEmbedKey }
         { name: 'DASHBOARD_STORAGE_ACCOUNT', value: dashboardStorageAccountName }
         { name: 'DASHBOARD_CONTAINER', value: dashboardContainer }
         { name: 'DATA_CONTAINER', value: dataContainer }

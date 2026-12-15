@@ -116,6 +116,8 @@ pick it up automatically. Renderer notes worth knowing:
   code-extracted arrays, and link to each other (a name opens the person, a Q tag the question).
 - **Back to the portal** — an "All surveys" button in the top bar links to `/`. It shows only
   when `/auth/me` answers, so it never appears on surge or a local file.
+- **Report a bug** — YakShaver's widget, loaded from the same `/auth/me` answer (see
+  [Report a bug](#report-a-bug-yakshaver-anywhere)). The dashboard file holds no key.
 - **SSW logo** — the official logo (`templates/assets/ssw-logo.png`) is inlined as a
   base64 data URI into the sidebar and footer, so the deployed HTML is self-contained.
 - **Chapter 1 primes the reader** — the topic, the rule/video/task boxes and every
@@ -236,8 +238,8 @@ SSW.Tiger portal's sign-in rules, but has no user store.
   endpoint with an `id_token_hint` (kept in its own encrypted cookie, used for nothing
   else). IdentityServer then shows a "return to SSW Walrus" link; it does not redirect
   by itself.
-- **Public without sign-in:** `/healthz`, `/portal.css` and `/ssw-logo.png` (the result
-  email loads the logo).
+- **Public without sign-in:** `/healthz`, `/portal.css`, `/ssw-logo.png` (the result
+  email loads the logo), `/walrus.js` and `/yakshaver.js` (no key in it).
 - **Routes:** `/` lists the surveys (newest first, titles from blob metadata that
   `upload-dashboard.js` sets). `/{survey}/…` streams the dashboard files, with range
   requests for the recap video.
@@ -291,6 +293,33 @@ Only the portal logs go there: the Container App Job's output stays out, because
 
 The saved queries are in `infra/queries/portal-usage.kql`: every event, who opened each dashboard,
 and readers per dashboard. Open the workspace's **Logs** blade in the Azure portal and paste one.
+
+### Report a bug (YakShaver Anywhere)
+
+Signed-in SSW staff see YakShaver's **"Report a bug"** button at the bottom right of every portal
+page and every dashboard. They record their screen, and YakShaver turns the recording into a
+backlog item. It is the same widget as in SSW TimePro.
+
+- **Config:** the portal app setting `YAKSHAVER_EMBED_KEY` (a public `yak_pub_…` key), set from
+  `portalYakShaverEmbedKey` in the bicepparam. Empty means no widget. `YAKSHAVER_EMBED_URL` changes
+  the script (default `https://portal.yakshaver.ai/embed.js`). A key that is not `yak_pub_…`, or a
+  script URL that is not HTTPS, stops the portal at startup.
+- **How it loads:** `/auth/me` returns `yakshaver: { scriptUrl, key }` to a signed-in user when the
+  key is set. `walrus.js` (portal pages) and the dashboard's `/auth/me` callback then add
+  `/yakshaver.js`, which adds `embed.js` with the key. So the dashboard HTML holds no key, past
+  dashboards pick up a new key without a re-render, and surge or a local file never loads it.
+  Dashboards rendered before this change need one re-render to get the loader.
+- **CSP:** when the key is set, the portal page CSP adds the widget origin to `script-src` and
+  `frame-src`. `embed.js` styles its button with `adoptedStyleSheets`, so `style-src 'self'` stays.
+  Dashboards are served with `frame-ancestors 'self'` only, so they need no change.
+- **Context on the work item:** `app`, `page` (portal or dashboard), `path`, `viewport`, and on a
+  dashboard `survey`, `surveyDate` and `chapter` (from the `walrus-survey` / `walrus-date` metas
+  and the URL hash). A chapter change during a recording adds a context event. No email, name or
+  answer goes in, because `SSWConsulting/SSW.Walrus` is a public repo. The recording itself
+  shows the screen, so tell reporters not to record people's answers when the backlog is public.
+- **Limits:** a full page load (the portal's nav links) ends an inline recording. Dashboard
+  chapters are hash links, so a recording carries on across them. Phones get YakShaver's upload
+  fallback, not screen capture.
 
 ---
 

@@ -23,6 +23,8 @@ const PUBLIC_FILES = {
   '/portal.css': { file: new URL('../public/portal.css', import.meta.url), type: 'text/css; charset=utf-8', cache: 'public, max-age=3600' },
   '/walrus-logo.svg': { file: new URL('../public/walrus-logo.svg', import.meta.url), type: 'image/svg+xml', cache: 'public, max-age=86400' },
   '/walrus.js': { file: new URL('../public/walrus.js', import.meta.url), type: 'application/javascript; charset=utf-8', cache: 'public, max-age=3600' },
+  // The YakShaver loader. It holds no key: the page passes the one /auth/me returns.
+  '/yakshaver.js': { file: new URL('../public/yakshaver.js', import.meta.url), type: 'application/javascript; charset=utf-8', cache: 'public, max-age=3600' },
 };
 
 // Static page assets (CSS/JS/SVG for the cross-survey pages). Public: they hold no survey data.
@@ -80,8 +82,10 @@ export function createHandler({ config, auth, reports, warehouse = null, logger 
   // One JSON line per sign-in and per dashboard view. App Service sends console output to the
   // Log Analytics workspace (AppServiceConsoleLogs), where infra/queries/ reads it back.
   const track = (event, fields) => logger.info(JSON.stringify({ walrusEvent: event, ...fields }));
-  // SSW.People profile photos come from raw.githubusercontent.com.
-  const pageCsp = `default-src 'self'; img-src 'self' https://raw.githubusercontent.com; script-src 'self'; style-src 'self'; frame-ancestors 'none'; form-action 'self' ${config.issuer}; base-uri 'none'`;
+  // SSW.People profile photos come from raw.githubusercontent.com. YakShaver's embed.js draws the
+  // "Report a bug" button and opens its recorder in an iframe, both from the widget's own origin.
+  const yakShaver = config.yakShaver?.origin ? ` ${config.yakShaver.origin}` : '';
+  const pageCsp = `default-src 'self'; img-src 'self' https://raw.githubusercontent.com; script-src 'self'${yakShaver}; style-src 'self'; frame-src 'self'${yakShaver}; frame-ancestors 'none'; form-action 'self' ${config.issuer}; base-uri 'none'`;
 
   async function streamBlob(req, res, name) {
     const blob = reports.getBlobClient(name);
@@ -210,10 +214,12 @@ export function createHandler({ config, auth, reports, warehouse = null, logger 
         res.setHeader('Allow', 'GET, HEAD');
         return html(req, res, 405, messagePage('Not allowed', 'This address only supports reading.'));
       }
-      // The dashboards are static files, so they ask here who is signed in to show the account bar.
+      // The dashboards are static files, so they ask here who is signed in to show the account bar,
+      // and the portal and the dashboards both ask here whether to load the YakShaver widget.
       if (url.pathname === '/auth/me') {
+        const yak = config.yakShaver ? { yakshaver: { scriptUrl: config.yakShaver.scriptUrl, key: config.yakShaver.key } } : {};
         return user
-          ? send(req, res, 200, 'application/json', JSON.stringify({ email: user.email, name: user.name }))
+          ? send(req, res, 200, 'application/json', JSON.stringify({ email: user.email, name: user.name, ...yak }))
           : send(req, res, 401, 'application/json', '{"signedIn":false}');
       }
       if (!user) return redirect(res, `/auth/login?returnTo=${encodeURIComponent(safeReturnTo(`${url.pathname}${url.search}`))}`);

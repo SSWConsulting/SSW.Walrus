@@ -79,6 +79,9 @@ param identityServerIssuer string = 'https://identity.ssw.com.au'
 @description('OIDC client ID registered for the portal in SSW IdentityServer')
 param portalOidcClientId string = 'ssw-walrus-portal'
 
+@description('YakShaver Anywhere public widget key (yak_pub_...) for the portal and dashboards. Empty = widget off.')
+param portalYakShaverEmbedKey string = ''
+
 @description('Cost category tag for billing')
 param costCategoryTag CostCategoryTag
 
@@ -209,6 +212,7 @@ module portal 'modules/portal.bicep' = {
     portalOrigin: effectivePortalOrigin
     identityServerIssuer: identityServerIssuer
     oidcClientId: portalOidcClientId
+    yakShaverEmbedKey: portalYakShaverEmbedKey
     logAnalyticsWorkspaceId: monitoring.outputs.id
   }
   dependsOn: [

@@ -54,9 +54,18 @@ param logAnalyticsWorkspaceId string
 @description('App Service plan SKU')
 param skuName string = 'B1'
 
+@description('Custom hostnames whose managed certificate already exists, e.g. [\'sswwalrus.com\']. Each deploy binds them with TLS in one step. Hosts other than the portalOrigin host redirect to it. Empty = only the azurewebsites.net name.')
+param customDomains array = []
+
+@description('Custom hostnames to bind for the first time. Their DNS records must exist before the deploy (docs/how-it-works.md). After the first deploy that binds a host, move it to customDomains.')
+param newCustomDomains array = []
+
 var appName = 'app-${project}-portal-${environment}'
 var defaultHost = '${appName}.azurewebsites.net'
 var originHost = replace(portalOrigin, 'https://', '')
+// Every other host that reaches the app redirects to the origin, so the sign-in cookie has one home.
+var firstBindDomains = filter(newCustomDomains, h => !contains(customDomains, h))
+var aliasHosts = filter(concat([defaultHost], customDomains, firstBindDomains), h => toLower(h) != toLower(originHost))
 
 resource plan 'Microsoft.Web/serverfarms@2023-12-01' = {
   name: 'plan-${project}-portal-${environment}'
@@ -101,8 +110,7 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
         { name: 'SCM_DO_BUILD_DURING_DEPLOYMENT', value: 'false' }
         { name: 'AZURE_CLIENT_ID', value: managedIdentityClientId }
         { name: 'PORTAL_ORIGIN', value: portalOrigin }
-        // After a custom domain is added, the azurewebsites.net name redirects to it.
-        { name: 'PORTAL_ALIAS_HOSTS', value: originHost == defaultHost ? '' : defaultHost }
+        { name: 'PORTAL_ALIAS_HOSTS', value: join(aliasHosts, ',') }
         { name: 'OIDC_ISSUER', value: identityServerIssuer }
         { name: 'OIDC_CLIENT_ID', value: oidcClientId }
         { name: 'YAKSHAVER_EMBED_KEY', value: yakShaverEmbedKey }
@@ -114,6 +122,72 @@ resource app 'Microsoft.Web/sites@2023-12-01' = {
     }
   }
 }
+
+// A host that already has its managed certificate: adopt the certificate by name (the same name
+// the first bind gives it), then bind with TLS. The binding is never turned off, so HTTPS stays up
+// during a deploy. One at a time, because App Service rejects parallel changes to one site's bindings.
+@batchSize(1)
+resource certificates 'Microsoft.Web/certificates@2023-12-01' = [for host in customDomains: {
+  name: '${host}-${appName}'
+  location: location
+  tags: costCategoryTag
+  properties: {
+    serverFarmId: plan.id
+    canonicalName: host
+  }
+}]
+
+@batchSize(1)
+resource sniBindings 'Microsoft.Web/sites/hostNameBindings@2023-12-01' = [for (host, i) in customDomains: {
+  parent: app
+  name: host
+  properties: {
+    siteName: app.name
+    hostNameType: 'Verified'
+    sslState: 'SniEnabled'
+    thumbprint: certificates[i].properties.thumbprint
+  }
+}]
+
+// A new host: App Service issues a managed certificate only for a hostname that is already bound,
+// so bind it without TLS, issue the certificate, then turn on TLS (portalSniBinding.bicep).
+@batchSize(1)
+resource firstBindings 'Microsoft.Web/sites/hostNameBindings@2023-12-01' = [for host in firstBindDomains: {
+  parent: app
+  name: host
+  properties: {
+    siteName: app.name
+    hostNameType: 'Verified'
+    sslState: 'Disabled'
+  }
+  dependsOn: [
+    sniBindings
+  ]
+}]
+
+@batchSize(1)
+resource firstCertificates 'Microsoft.Web/certificates@2023-12-01' = [for (host, i) in firstBindDomains: {
+  name: '${host}-${appName}'
+  location: location
+  tags: costCategoryTag
+  properties: {
+    serverFarmId: plan.id
+    canonicalName: host
+  }
+  dependsOn: [
+    firstBindings[i]
+  ]
+}]
+
+@batchSize(1)
+module firstSniBindings 'portalSniBinding.bicep' = [for (host, i) in firstBindDomains: {
+  name: 'portal-sni-${uniqueString(appName, host)}'
+  params: {
+    appName: app.name
+    hostName: host
+    thumbprint: firstCertificates[i].properties.thumbprint
+  }
+}]
 
 // The portal writes one JSON line per sign-in and dashboard view to stdout (portal/src/app.js).
 resource diagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
@@ -131,4 +205,5 @@ resource diagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' 
 output name string = app.name
 output defaultHost string = app.properties.defaultHostName
 output host string = originHost
+// The values for the DNS records a custom domain needs (docs/how-it-works.md).
 output customDomainVerificationId string = app.properties.customDomainVerificationId

@@ -73,6 +73,12 @@ param deployConnections bool = true
 @description('Walrus portal origin. Empty = the App Service default host. Must match the IdentityServer client redirect URI.')
 param portalOrigin string = ''
 
+@description('Custom hostnames for the portal whose managed certificate already exists. Each deploy binds them with TLS. Empty = none.')
+param portalCustomDomains array = []
+
+@description('Custom hostnames to bind for the first time, with a new managed certificate. Their DNS records must exist before the deploy. After that deploy, move each host to portalCustomDomains.')
+param portalNewCustomDomains array = []
+
 @description('SSW IdentityServer issuer the portal signs in with')
 param identityServerIssuer string = 'https://identity.ssw.com.au'
 
@@ -210,6 +216,8 @@ module portal 'modules/portal.bicep' = {
     dashboardContainer: dashboardStorage.outputs.reportsContainer
     dataContainer: dashboardStorage.outputs.dataContainer
     portalOrigin: effectivePortalOrigin
+    customDomains: portalCustomDomains
+    newCustomDomains: portalNewCustomDomains
     identityServerIssuer: identityServerIssuer
     oidcClientId: portalOidcClientId
     yakShaverEmbedKey: portalYakShaverEmbedKey
@@ -298,6 +306,8 @@ output dashboardStaticWebsiteHost string = dashboardStorage.outputs.staticWebsit
 output portalAppName string = portal.outputs.name
 output logAnalyticsWorkspaceName string = monitoring.outputs.name
 output portalOrigin string = effectivePortalOrigin
+output portalDefaultHost string = portal.outputs.defaultHost
+output portalCustomDomainVerificationId string = portal.outputs.customDomainVerificationId
 output containerAppJobName string = containerApp.outputs.jobName
 output logicAppName string = logicApp.outputs.name
 output logicAppRunName string = logicApp.outputs.runWorkflowName

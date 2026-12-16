@@ -9,3 +9,5 @@ downloads
 .env
 infra
 docs
+# Developer skills: the job image runs the survey skills only. deliver is a symlink into .agents/.
+.claude/skills/deliver

@@ -129,17 +129,31 @@ def load_weeks(data_dir):
     return weeks, skipped
 
 
+# Shared mailboxes that answer a CTF. They are not people, so they get no row, no answers and no
+# stats. Compared after normalise_name.
+NOT_PEOPLE = {"info"}
+
+# CTFs are compulsory, so someone SSW.People does not know who answered none of the newest this
+# many stored weeks has left. Someone SSW.People knows keeps its isActive.
+RECENT_WEEKS = 8
+
+
 def _respondents(cons):
     out = []
     for p in _as_list((cons.get("people") or {}).get("respondents")):
         name = str(p.get("name") or "").strip()
-        if not name or name == "—":
+        if not name or name == "—" or normalise_name(name) in NOT_PEOPLE:
             continue
         if "personKey" in p and not p["personKey"]:
             continue  # anonymous / unidentifiable row: never a person (an old export has no field at all)
         pk = str(p.get("personKey") or "").strip() or name_key(name)
         out.append((name, pk, p))
     return out
+
+
+def _shared_mailboxes(cons):
+    return sum(1 for p in _as_list((cons.get("people") or {}).get("respondents"))
+               if isinstance(p, dict) and normalise_name(str(p.get("name") or "")) in NOT_PEOPLE)
 
 
 def resolve_identities(weeks):
@@ -242,7 +256,7 @@ def _insert_week(db, manifest, cons, alias):
         wid, manifest["surveyDate"], manifest.get("dashboardSlug") or None,
         meta.get("topic") or meta.get("surveyName") or wid, ctx.get("idea") or None,
         week_rule_url or None, meta.get("ruleTitle") or rule.get("title") or None,
-        int(meta.get("responseCount") or len(respondents)),
+        int(meta.get("responseCount") or len(respondents)) - _shared_mailboxes(cons),
         cons.get("overallGrade") or None, exec_sum.get("overallVerdict") or None, headline))
 
     # N/A options ("Not a dev") per choice question: left out of every base, like the dashboards
@@ -349,6 +363,8 @@ def _insert_blockers(db, wid, blockers, keys_by_name, alias):
     def key_of(item):
         if "personKey" in item and not item["personKey"]:
             return None  # no name and no email: cannot be attributed
+        if normalise_name(str(item.get("respondent") or "")) in NOT_PEOPLE:
+            return None
         pk = str(item.get("personKey") or "").strip()
         return alias.get(pk, pk) if pk else _person_for(keys_by_name, item.get("respondent"))
 
@@ -387,6 +403,7 @@ def _insert_people(db, weeks, alias, roster_doc):
             info[final]["weeks"].add(wid)
 
     roster = (roster_doc.get("people") if isinstance(roster_doc, dict) else None) or {}
+    recent = {m["weekId"] for m, _ in weeks[-RECENT_WEEKS:]}
     used = set()
     for final in sorted(info, key=lambda k: (info[k]["first"], k)):
         cur = info[final]
@@ -399,6 +416,8 @@ def _insert_people(db, weeks, alias, roster_doc):
         used.add(slug)
         r = roster.get(final) or next((roster[a] for a in sorted(cur["aliases"]) if a in roster), None) or {}
         current = r.get("current")
+        if current is None:
+            current = bool(cur["weeks"] & recent)
         db.execute("INSERT INTO people VALUES (?,?,?,?,?,?,?,?,?,?)", (
             final, cur["name"], slug, cur["photo"], r.get("office") or None, r.get("role") or None,
             r.get("jobTitle") or None, r.get("sswPeopleSlug") or None, len(cur["weeks"]),

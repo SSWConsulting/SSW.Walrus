@@ -43,7 +43,8 @@ const facts = (p) => [p.office, p.role && p.role !== 'Unknown' ? p.role : null].
 // Blind to case, spaces and punctuation, so "obrien" finds Finn O'Brien.
 const fold = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
-// current is 0 only for someone SSW.People lists as past staff (alumni). Unknown (NULL) counts as current.
+// current is 0 for past staff (alumni): SSW.People's isActive, or no answer in recent weeks for someone it
+// does not know. NULL (a db built before that rule) counts as current.
 const isAlumnus = (p) => p.current === 0;
 
 // The /people link that keeps the search and the alumni choice. Alumni are hidden unless asked for.

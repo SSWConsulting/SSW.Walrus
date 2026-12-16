@@ -11,7 +11,8 @@ and each profile's own page-data carries result.pageContext.data.dataCRM.emailAd
 Respondents are joined by email first: for each respondent not already in the previous roster,
 the profiles that could be them by name (the ssw_people.py match, the same full name, or the same
 last name) are fetched and their email hashed and compared with the personKey. When no page
-confirms an email, the plain ssw_people.py name match is used — unless that profile's page shows
+confirms an email, a single CRM record with exactly the same full name is used, whatever email its
+page shows. Else the plain ssw_people.py name match is used — unless that profile's page shows
 a different email (someone else), or the match is on last name alone and that person is not
 current staff. "name:" keys (no email) go straight to the
 name match.
@@ -86,6 +87,10 @@ class _Site:
             folder = ((p or {}).get("parent") or {}).get("name")
             if pid and folder:
                 folders_by_id.setdefault(pid, []).append(folder)
+        self.name_counts = {}
+        for n in nodes:
+            norm = normalise_name(n.get("fullName"))
+            self.name_counts[norm] = self.name_counts.get(norm, 0) + 1
         self.node_by_folder = {}
         for n in nodes:
             folders = folders_by_id.get(n["id"])
@@ -199,6 +204,12 @@ def fetch_roster(data_dir, opener=urllib.request.urlopen, now=None):
                     break
                 if e is not None:
                     rejected.add(f)
+        # One CRM record with exactly this full name is them, even when its page shows another
+        # address: staff answer the form from an alias that the CRM does not list.
+        exact = [f for f in site.folders if normalise_name(site.node_by_folder[f].get("fullName")) == normalise_name(name)]
+        if not found and len(exact) == 1 and site.name_counts.get(normalise_name(name)) == 1:
+            found = exact[0]
+            matched["name"] += 1
         if not found and resolved and resolved not in rejected and site.name_match_ok(name, resolved):
             found = resolved
             matched["name"] += 1

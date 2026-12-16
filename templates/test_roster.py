@@ -131,8 +131,38 @@ def test_falls_back_to_name():
     assert f"{BASE}/beth-jones/page-data.json" not in opener.calls
     # the page could not be read, so the name match stands
     assert doc["people"][key("chloe2@example.com")]["sswPeopleSlug"] == "chloe-patel"
-    # Dan's page names a different email: that profile is someone else, so no match
-    assert dan not in doc["people"]
+    # Dan's page names a different email, but his is the only record with that full name: an alias
+    assert doc["people"][dan]["sswPeopleSlug"] == "dan-wright" and doc["people"][dan]["current"] is False
+
+
+def test_nickname_match_with_a_different_email_is_someone_else():
+    # "Clo Patel" resolves to Chloe-Patel only through the resolver (same initial, the one Patel),
+    # not by full name. Chloe's page names another email, so that profile is someone else.
+    clo = key("clo@example.com")
+    doc, _ = fetch(data_dir([("Clo Patel", clo)]))
+    assert clo not in doc["people"], doc["people"].get(clo)
+    doc, _ = fetch(data_dir([("Clo Patel", key("chloe@example.com"))]))
+    assert doc["people"][key("chloe@example.com")]["sswPeopleSlug"] == "chloe-patel"
+
+
+def test_two_crm_records_with_the_same_name_need_the_email():
+    # A second Dan Wright with no profile page maps to the same folder. The name is not unique, so
+    # Dan's page naming another email still means someone else.
+    dan = key("dan.other@example.com")
+    nodes = NODES + [crm("id-dan2", "Dan Wright", "Perth")]
+    doc, _ = fetch(data_dir([("Dan Wright", dan)]), site(nodes))
+    assert dan not in doc["people"], doc["people"].get(dan)
+
+
+def test_exact_full_name_matches_when_the_resolver_cannot():
+    # A hyphenated last name splits differently in the folder, so the resolver finds nothing, and
+    # a past employee has no page to confirm an email. The one record with the same full name is them.
+    nodes = NODES + [crm("id-chris", "Chris Morford-Waite", "Melbourne", active=False)]
+    folders = {**FOLDERS, "id-chris": "Chris-Morford-Waite"}
+    chris = key("chris@example.com")
+    doc, _ = fetch(data_dir([("Chris Morford-Waite", chris)]), site(nodes, folders))
+    assert doc["people"][chris]["sswPeopleSlug"] == "chris-morford-waite", doc["people"].get(chris)
+    assert doc["people"][chris]["current"] is False
 
 
 def test_empty_role_is_unknown():

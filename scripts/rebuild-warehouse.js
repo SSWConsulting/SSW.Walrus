@@ -18,7 +18,8 @@
  *   node scripts/rebuild-warehouse.js --account <storage account> [--no-enrich] [--enrich-minutes N] [--work-dir DIR]
  * --enrich-minutes raises the 6-minute cap on step 2, which is there for the job's time limit.
  *
- * Auth (CLI): az login / DefaultAzureCredential with Blob Data Contributor on the account.
+ * Auth (CLI): DATA_STORAGE_KEY when it is set (the "Rebuild walrus.db" GitHub Action, which reads the
+ * key as the deploy identity), else az login / DefaultAzureCredential with Blob Data Contributor on the account.
  * Env: DATA_CONTAINER (default `data`), STORAGE_SUFFIX (default core.windows.net).
  */
 
@@ -278,9 +279,12 @@ async function main() {
     process.exit(2);
   }
   const { DefaultAzureCredential } = require('@azure/identity');
+  const { StorageSharedKeyCredential } = require('@azure/storage-blob');
   const result = await rebuildWarehouse({
     account: args.account,
-    credential: new DefaultAzureCredential(),
+    credential: process.env.DATA_STORAGE_KEY
+      ? new StorageSharedKeyCredential(args.account, process.env.DATA_STORAGE_KEY)
+      : new DefaultAzureCredential(),
     workDir: typeof args['work-dir'] === 'string' ? args['work-dir'] : undefined,
     enrich: !args['no-enrich'],
     enrichMs: minutes * MINUTE,

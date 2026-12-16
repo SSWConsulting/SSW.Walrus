@@ -161,7 +161,7 @@
       "type": "Query",
       "inputs": {
         "from": "@body('List_folder')",
-        "where": "@and(not(item()?['IsFolder']), if(empty(coalesce(triggerBody()?['file'], '')), startsWith(item()?['Name'], outputs('Survey_date')), equals(replace(item()?['Name'], decodeUriComponent('%C2%A0'), ' '), replace(triggerBody()?['file'], decodeUriComponent('%C2%A0'), ' '))), or(endsWith(toLower(item()?['Name']), '.csv'), endsWith(toLower(item()?['Name']), '.xlsx')))"
+        "where": "@and(not(item()?['IsFolder']), if(empty(coalesce(triggerBody()?['file'], '')), and(not(empty(coalesce(outputs('Survey_date'), ''))), startsWith(item()?['Name'], coalesce(outputs('Survey_date'), ''))), equals(replace(item()?['Name'], decodeUriComponent('%C2%A0'), ' '), replace(coalesce(triggerBody()?['file'], ''), decodeUriComponent('%C2%A0'), ' '))), or(endsWith(toLower(item()?['Name']), '.csv'), endsWith(toLower(item()?['Name']), '.xlsx')))"
       },
       "runAfter": {
         "List_folder": [
@@ -587,6 +587,41 @@
                                 }
                               }
                             }
+                          },
+                          "Week_not_stored": {
+                            "type": "If",
+                            "expression": {
+                              "and": [
+                                {
+                                  "equals": [
+                                    "@triggerBody()?['alerts']",
+                                    false
+                                  ]
+                                },
+                                {
+                                  "not": {
+                                    "equals": [
+                                      "@coalesce(body('Get_result')?['historyWarning'], '')",
+                                      ""
+                                    ]
+                                  }
+                                }
+                              ]
+                            },
+                            "runAfter": {},
+                            "actions": {
+                              "Record_week_not_stored": {
+                                "type": "AppendToArrayVariable",
+                                "inputs": {
+                                  "name": "failures",
+                                  "value": "@{items('For_each')?['Name']}: the dashboard is live, but its data is not all in: @{body('Get_result')?['historyWarning']}"
+                                },
+                                "runAfter": {}
+                              }
+                            },
+                            "else": {
+                              "actions": {}
+                            }
                           }
                         },
                         "else": {
@@ -620,7 +655,7 @@
                                     "body": {
                                       "To": "@{join(parameters('alertTo'), ';')}",
                                       "Subject": "Walrus run failed: @{items('For_each')?['Name']}",
-                                      "Body": "<p>The Walrus run did not produce a report for <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, date @{outputs('Survey_date')}). Tick <i>email</i> to send the report it missed.</p><p>Job status: @{body('Get_execution')?['properties']?['status']}<br>Error: @{coalesce(body('Get_result')?['error'], 'none reported (the dashboard was not deployed)')}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
+                                      "Body": "<p>The Walrus run did not produce a report for <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, @{if(empty(coalesce(triggerBody()?['file'], '')), concat('date ', outputs('Survey_date')), concat('file ', coalesce(triggerBody()?['file'], '')))}). Tick <i>email</i> to send the report it missed.</p><p>Job status: @{body('Get_execution')?['properties']?['status']}<br>Error: @{coalesce(body('Get_result')?['error'], 'none reported (the dashboard was not deployed)')}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
                                       "Importance": "High"
                                     }
                                   },
@@ -697,7 +732,7 @@
                           "body": {
                             "To": "@{join(parameters('alertTo'), ';')}",
                             "Subject": "Walrus run failed: @{items('For_each')?['Name']}",
-                            "Body": "<p>The Walrus run failed while processing <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, date @{outputs('Survey_date')}). Tick <i>email</i> to send the report it missed.</p><p>Failed step: @{first(body('Failed_steps'))?['name']}<br>Detail: @{first(body('Failed_steps'))?['error']?['message']}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
+                            "Body": "<p>The Walrus run failed while processing <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, @{if(empty(coalesce(triggerBody()?['file'], '')), concat('date ', outputs('Survey_date')), concat('file ', coalesce(triggerBody()?['file'], '')))}). Tick <i>email</i> to send the report it missed.</p><p>Failed step: @{first(body('Failed_steps'))?['name']}<br>Detail: @{first(body('Failed_steps'))?['error']?['message']}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
                             "Importance": "High"
                           }
                         },
@@ -796,16 +831,21 @@
         ]
       },
       "actions": {
-        "Fail_with_failures": {
+        "Failed_weeks": {
+          "type": "Compose",
+          "inputs": "@variables('failures')",
+          "runAfter": {}
+        },
+        "Stop_with_failures": {
           "type": "Terminate",
           "inputs": {
-            "runStatus": "Failed",
-            "runError": {
-              "code": "WalrusWeekFailed",
-              "message": "@{join(variables('failures'), ' | ')}"
-            }
+            "runStatus": "Cancelled"
           },
-          "runAfter": {}
+          "runAfter": {
+            "Failed_weeks": [
+              "Succeeded"
+            ]
+          }
         }
       }
     }

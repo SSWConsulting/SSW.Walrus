@@ -3,7 +3,8 @@
 The weekly run is two Consumption Logic Apps, deployed by `infra/modules/logicApp.bicep`:
 
 - `logic-walrus-{env}-run` processes **one week**, given its date
-  (`{"date": "2026-11-28", "email": true}`). Definition: `infra/logicapp/workflow.json`.
+  (`{"date": "2026-11-28", "email": true}`) or an exact export name in `file`. `alerts: false`
+  sends no email for a week that fails. Definition: `infra/logicapp/workflow.json`.
 - `logic-walrus-{env}` is the **Monday schedule**. It works out last Friday and calls the
   run workflow with `email: true`. Definition: `infra/logicapp/weekly.json`.
 
@@ -80,13 +81,20 @@ gh workflow run rerun-survey-weeks.yml -f dates="2026-11-28 2026-11-21" -f email
   starts with it, as the Monday run does. The runs queue and go one at a time
   (each takes about 15-30 minutes).
 - **files:** exact export names, separated by `|`. Each one runs that file only. Use it for
-  a name that does not start with its date (`zz2024-09-27 - …`, `2025-MM-DD - …`) or for a
-  date with two exports. A non-breaking space in the name matches a plain space.
+  a name that does not start with its date (`zz2024-09-27 - …`) or for a date with two
+  exports. A non-breaking space in the name matches a plain space. The name must hold a real
+  date: the action refuses `2025-MM-DD - …`, because that week would be stored under the day it
+  ran. Rename the export first.
 - The action posts the weeks **newest first**. The Logic App holds at most **50** waiting
   runs, so the action refuses a larger batch. Send the next batch when the queue is short.
-- **alerts off:** sends no failure email. A failed week ends its Logic App run as **Failed**,
-  with the file and the reason in the run error. Use it for a large back-fill, then check
-  the run history for failed runs.
+- **Keep Monday 8am clear.** The weekly run waits in the same queue, behind every week still in
+  it. The action warns when a batch could still be running then.
+- **alerts off:** sends no email for a week that fails. Its Logic App run ends **Cancelled**,
+  with the file and the reason in the *Failed_weeks* step. That includes a week whose dashboard
+  went live but whose data was not stored. Use it for a large back-fill, then check the run
+  history for cancelled runs. The status is not *Failed* because the Azure Monitor alert emails
+  the alert list for that. A run that breaks outright (SharePoint is unreachable, say) still
+  ends *Failed* and still alerts.
 - **email off (default):** always processes the week, deploys its dashboard to the portal,
   sends no email and writes no done marker. Use it to back-fill past weeks or to rebuild
   a dashboard after a template change.

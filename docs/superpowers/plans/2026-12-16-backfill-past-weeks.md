@@ -37,8 +37,10 @@ At 15–30 minutes a week, one run at a time, about 390 weeks take **100–200 h
 
 - **Email off** sends no result email and no blocker email. Both sit in the `Email_requested`
   branch of `infra/logicapp/workflow.json`. A back-fill run writes no done marker.
-- **Alerts off** sends no failure email. The run ends **Failed** with the file and the reason, so
-  the Logic App run history shows every failure.
+- **Alerts off** sends no email for a week that fails. The run ends **Cancelled** with the file and
+  the reason in its *Failed_weeks* step, so the Logic App run history shows every failure, including
+  a week whose dashboard went live but whose data was not stored. It does not end *Failed*, because
+  the Azure Monitor runs-failed alert emails the alert list for that.
 - Dashboards go to the private `reports` container, behind SSW sign-in, as for every week.
 
 ## Fixes already made (before the first run)
@@ -52,12 +54,16 @@ These are in the working tree with tests (`npm test`: 124 pass). They must be de
   then `{slug}-{YYYY-MM-DD}`, then the week ID. The re-render writes the same metadata on the
   existing dashboards. See *Dashboard folders* in `docs/how-it-works.md`.
 - [x] **A run can name one exact file.** The run trigger takes an optional `file`, and the action
-  takes `files` (separated by `|`). This lets the prefixed names, the undated names and the
-  dates with two files run.
+  takes `files` (separated by `|`). This lets the prefixed names and the dates with two files run.
+  The action refuses a name with no date: that week would be stored under the day it ran.
 - [x] **Batches fit the queue.** The run trigger queues up to 50 waiting runs (was 20). The action
   refuses a batch larger than that, and posts the weeks **newest first**.
-- [x] **Quiet alerts.** `alerts: false` collects the failures and fails the run with the list, in
-  place of one alert email for each failed week.
+- [x] **Quiet alerts.** `alerts: false` collects the failures and ends the run Cancelled with the
+  list, in place of one alert email for each failed week.
+- [x] **An old dashboard keeps its URL.** A dashboard from before `weekid` is matched to its week by
+  the date in its title, so a re-run replaces it and does not add a second one.
+- [x] **One list on the portal.** The home page shows every report in one list with a year filter,
+  and no separate "Older dashboards" section.
 - [x] **The email data follows a dated folder.** `localSurveySlug()` finds the local
   `surveys/{slug}/` folder when the deploy used `{slug}-{date}`, so the result and blocker emails
   keep their data.
@@ -71,7 +77,10 @@ deploys to `{slug}-{date}`, and the older dashboard keeps the plain URL.
 
 - [ ] Merge the fixes and run **Build & Deploy (Azure)**. Its last step re-renders every stored
   week, which writes `weekid` on the existing dashboards.
-- [ ] Check one existing dashboard: its `index.html` blob has `weekid` metadata.
+- [ ] Check one existing dashboard: its `index.html` blob has `weekid` metadata. (A dashboard with
+  no stored week gets it when its week is run again.)
+- [ ] Run one date that has no export, with alerts off. Check that its run ends **Cancelled** and that
+  the Azure Monitor alert sends no email.
 
 ### 2. Make the manifest
 
@@ -84,11 +93,19 @@ deploys to `{slug}-{date}`, and the older dashboard keeps the plain URL.
   - the `zz` copies, which look like discarded duplicates of another file on the same date
   - the 37 dates that are not a Friday
   - the 8 dates with two files: run one, or both?
-  - the 7 undated files: run, or skip?
+  - the 7 undated files: rename the export with its real date, or skip it?
+- [ ] The script also computes each file's week ID (`safeSlug` in `processor-lib.js`) and reports
+  duplicates. Names that differ only in emoji, punctuation or extension share a week ID, and the
+  second run would replace the first one's data.
+- [ ] Mark the weeks that are already stored as `skip`.
 
 ### 3. Run a pilot
 
-- [ ] Run about 6 weeks, one from each year 2019–2024, with email off and alerts on.
+- [ ] Run about 6 weeks, one from each year 2019–2024, with email off and alerts on. Choose complex
+  ones (multi-part questions, varied future actions): #18 (Backtest Walrus against past years of
+  Chewing the Fat surveys) asks for those to be reviewed.
+- [ ] Note the Claude usage of each run from the job logs, and estimate the whole back-fill from it
+  before step 5. The back-fill uses the same Claude login as the Monday run.
 - [ ] Check each pilot dashboard and its `consolidated.json`:
   - **Email column.** Do old exports have one? Without it, `personKey` falls back to the name, and
     one person splits into two people across the years. This is the largest risk to the People
@@ -115,18 +132,22 @@ deploys to `{slug}-{date}`, and the older dashboard keeps the plain URL.
   gh workflow run rerun-survey-weeks.yml -f files="zz2024-09-27 - Autonomy and Approvals - Chewing the Fat 📈.xlsx" -f email=false -f alerts=false
   ```
 
+- [ ] Keep the queue clear for Monday 8am. The weekly report waits in the same queue, and 50 weeks
+  take up to 25 hours. Have nothing queued by Sunday night.
 - [ ] Send the next batch when the queue is short. A full queue makes the action stop with
   "Could not queue".
-- [ ] After each batch, list the **Failed** runs in the Logic App run history and mark them in
-  the manifest.
+- [ ] After each batch, list the **Cancelled** and **Failed** runs in the Logic App run history and
+  mark them in the manifest. Open two or three dashboards from the batch and check their quality.
+  Stop if several weeks in a row fail: the Claude limit is a likely cause.
 - [ ] Optional: raise the run trigger concurrency to 2 for the back-fill. The `walrus.lock` lease
   already keeps the warehouse rebuilds in sequence, and the folder claim keeps two runs out of one
   dashboard folder. Check the Claude rate limits first.
 
 ### 6. Finish
 
-- [ ] Run `node scripts/rebuild-warehouse.js --account sawalrusprodweb` by hand, with enrichment.
-  The 6-minute enrichment cap on each run will not have labeled every question.
+- [ ] Run `node scripts/rebuild-warehouse.js --account sawalrusprodweb --enrich-minutes 120` by hand.
+  The 6-minute enrichment cap on each run will not have labeled every question. It needs Blob Data
+  Contributor and a signed-in `claude` CLI.
 - [ ] Run **Re-render dashboards**.
 - [ ] Check that the number of stored weeks equals the `include` rows in the manifest.
 - [ ] Check that the portal "All surveys" list is usable with about 400 rows.
@@ -135,10 +156,10 @@ deploys to `{slug}-{date}`, and the older dashboard keeps the plain URL.
 
 ## Not checked yet
 
-- **Which weeks are already stored.** Brady has no Blob Data role on `sawalrusprodweb`, so the
-  list of `data/weeks/` is not known. Weeks that are already stored run again safely (same
-  `weekId`, same paths), but they cost job time. The manifest script can skip them if it can
-  read `data/`.
+- **Which weeks are already stored.** The re-render log of the deploy on 16/12/2026 lists five:
+  13/11, 20/11, 27/11, 04/12 and 11/12/2026. Read that log again before the first batch. A stored
+  week can run again (same `weekId`), but it costs job time, and if it picks another topic slug its
+  old dashboard stays behind.
 - **The shape of a 2019 export.** Graph file downloads returned 401, so no old file was opened.
   The pilot answers this.
 - **Staging.** `sawalrusstagingweb` did not resolve, so staging is possibly not deployed. Then the

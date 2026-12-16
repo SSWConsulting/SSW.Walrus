@@ -101,24 +101,29 @@ test('test_survey_date_is_most_recent_friday_in_aest', () => {
 test('test_filter_picks_only_last_fridays_survey', () => {
   // General holds every CTF export since 2019; only the one named for last Friday counts.
   const where = findAction(def, 'Filter_surveys').inputs.where;
-  for (const needle of ['IsFolder', "startsWith(item()?['Name'], outputs('Survey_date'))", 'toLower', "'.csv'", "'.xlsx'"]) {
+  for (const needle of ['IsFolder', "startsWith(item()?['Name'], coalesce(outputs('Survey_date'), ''))", 'toLower', "'.csv'", "'.xlsx'"]) {
     assert.ok(where.includes(needle), `where clause missing ${needle}`);
   }
 });
 
 test('test_filter_takes_an_exact_file_instead_of_the_date', () => {
-  // A file name picks that one export, so a name with a sort prefix ("zz2024-…") or no
-  // date can run, and a date with two exports runs only the one asked for.
+  // A file name picks that one export, so a name with a sort prefix ("zz2024-…") can
+  // run, and a date with two exports runs only the one asked for.
   const where = findAction(def, 'Filter_surveys').inputs.where;
-  assert.ok(where.includes("if(empty(coalesce(triggerBody()?['file'], '')), startsWith("));
+  // The Monday run sends no 'file'. Logic Apps may evaluate both sides of if(), so every input that can
+  // be missing goes through coalesce: replace(null, …) would fail the run.
+  const date = "coalesce(outputs('Survey_date'), '')";
+  assert.ok(where.includes(`if(empty(coalesce(triggerBody()?['file'], '')), and(not(empty(${date})), startsWith(item()?['Name'], ${date}))`));
+  assert.ok(!where.includes("replace(triggerBody()"));
   // SharePoint names often hold a non-breaking space; a typed name has a plain one.
   const nbsp = "decodeUriComponent('%C2%A0')";
-  assert.ok(where.includes(`equals(replace(item()?['Name'], ${nbsp}, ' '), replace(triggerBody()?['file'], ${nbsp}, ' '))`));
+  assert.ok(where.includes(`equals(replace(item()?['Name'], ${nbsp}, ' '), replace(coalesce(triggerBody()?['file'], ''), ${nbsp}, ' '))`));
 });
 
-test('test_alerts_off_records_failures_and_fails_the_run', () => {
+test('test_alerts_off_records_failures_and_cancels_the_run', () => {
   // A back-fill of hundreds of weeks sends no alert emails. Each failure goes in a list,
-  // and the run ends Failed with that list, so the run history still shows it.
+  // and the run ends Cancelled with that list, so the run history still shows it. Not Failed: the
+  // Azure Monitor runs-failed alert would email the people alerts:false is meant to leave alone.
   const init = def.actions.Init_failures;
   assert.equal(init.type, 'InitializeVariable');
   assert.deepEqual(init.inputs.variables, [{ name: 'failures', type: 'array', value: [] }]);
@@ -137,12 +142,28 @@ test('test_alerts_off_records_failures_and_fails_the_run', () => {
   const report = def.actions.Report_failures;
   assert.deepEqual(report.runAfter, { Any_surveys: ['Succeeded'] });
   assert.ok(JSON.stringify(report.expression).includes("length(variables('failures'))"));
-  const stop = report.actions.Fail_with_failures;
+  assert.equal(report.actions.Failed_weeks.inputs, "@variables('failures')");
+  const stop = report.actions.Stop_with_failures;
   assert.equal(stop.type, 'Terminate');
-  assert.equal(stop.inputs.runStatus, 'Failed');
-  assert.ok(stop.inputs.runError.message.includes("join(variables('failures')"));
+  assert.deepEqual(stop.inputs, { runStatus: 'Cancelled' });
+  assert.deepEqual(stop.runAfter, { Failed_weeks: ['Succeeded'] });
   // Terminate is not allowed inside a loop, so it must stay at the top level.
-  assert.ok(!findAction(def.actions.Any_surveys, 'Fail_with_failures'));
+  assert.ok(!findAction(def.actions.Any_surveys, 'Stop_with_failures'));
+});
+
+test('test_alerts_off_records_a_week_that_was_not_stored', () => {
+  // The dashboard can ship while storing the week fails. A back-fill is run for the stored data.
+  const gate = findAction(def, 'Succeeded_with_dashboard').actions.Week_not_stored;
+  assert.deepEqual(gate.runAfter, {});
+  assert.deepEqual(gate.expression.and[0], { equals: ["@triggerBody()?['alerts']", false] });
+  assert.ok(JSON.stringify(gate.expression.and[1]).includes('historyWarning'));
+  assert.equal(gate.actions.Record_week_not_stored.inputs.name, 'failures');
+});
+
+test('test_failure_alerts_name_the_file_a_run_was_given', () => {
+  for (const name of ['Send_run_alert', 'Alert_on_failure']) {
+    assert.ok(findAction(def, name).inputs.body.Body.includes("concat('file ', coalesce(triggerBody()?['file'], ''))"), name);
+  }
 });
 
 test('test_empty_folder_sends_notice', () => {
@@ -261,7 +282,7 @@ test('test_start_job_sends_only_name_image_resources_env', () => {
 
 test('test_email_and_done_marker_only_when_asked', () => {
   const ok = findAction(def, 'Succeeded_with_dashboard');
-  assert.deepEqual(Object.keys(ok.actions), ['Email_requested']);
+  assert.deepEqual(Object.keys(ok.actions), ['Email_requested', 'Week_not_stored']);
   const gate = ok.actions.Email_requested;
   assert.deepEqual(gate.expression, { and: [{ equals: ["@equals(triggerBody()?['email'], true)", true] }] });
   for (const name of ['Send_result_email', 'Mark_done', 'Send_mark_done_alert']) {
@@ -321,4 +342,6 @@ test('test_rerun_action_batch_limit_matches_the_queue', () => {
   // Newest first, and both inputs reach the run.
   assert.ok(yml.includes('sort_by(.date) | reverse'));
   for (const field of ['file:', 'alerts: $alerts', 'email: $email']) assert.ok(yml.includes(field), field);
+  // A name with no date would be stored as if it was run today.
+  assert.ok(yml.includes('has no YYYY-MM-DD date in its name'));
 });

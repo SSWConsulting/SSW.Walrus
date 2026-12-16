@@ -147,6 +147,19 @@ test('runs enrich, roster, build in order', async () => {
   assert.deepEqual(calls, ['enrich-warehouse.py', 'fetch-roster.py', 'build-warehouse.py']);
 });
 
+test('a run by hand can raise the enrich cap, and only that one', async () => {
+  const { TIMEOUTS } = require('../scripts/rebuild-warehouse');
+  for (const [enrichMs, expected] of [[undefined, TIMEOUTS.enrich], [3600000, 3600000]]) {
+    const { run } = fakeRun();
+    const caps = {};
+    await rebuildWarehouse({ container: fakeContainer(fixtureBlobs()), workDir: workDir(), logger: quiet, enrichMs,
+      run: (cmd, args, opts) => { caps[path.basename(args[0])] = opts.timeout; return run(cmd, args, opts); },
+      repoRoot: repoWith({ enrichScript: true }) });
+    assert.equal(caps['enrich-warehouse.py'], expected);
+    assert.equal(caps['build-warehouse.py'], TIMEOUTS.build);
+  }
+});
+
 test('skips enrich when the script is absent or enrich is off', async () => {
   for (const [enrichScript, enrich] of [[false, true], [true, false]]) {
     const { run, calls } = fakeRun();

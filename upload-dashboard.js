@@ -229,6 +229,18 @@ async function deployByHand(container, prefix, file, title, headers) {
     + ' — set WALRUS_WEEK_ID to the week ID of this survey, or use another --survey name');
 }
 
+// The folder whose index.html already carries this week ID, or null. The skill picks the topic
+// slug again on each run and can pick another one, so a re-run must find the week's folder
+// by its week ID: else the emailed link breaks and the old folder stays on the portal as a
+// second copy of the week.
+async function weekFolder(container, weekId) {
+  for await (const blob of container.listBlobsFlat({ includeMetadata: true })) {
+    const m = /^([^/]+)\/index\.html$/.exec(blob.name);
+    if (m && blob.metadata && blob.metadata[WEEK_METADATA] === weekId) return m[1];
+  }
+  return null;
+}
+
 // Upload index.html first, as the claim on the folder, and return the folder used. A free
 // folder is claimed only if it is still empty at upload time, so two runs never share one.
 async function deployIndex(container, prefix, weekId, file) {
@@ -236,6 +248,12 @@ async function deployIndex(container, prefix, weekId, file) {
   const headers = { blobHTTPHeaders: { blobContentType: CONTENT_TYPES['.html'] } };
   if (!weekId) return deployByHand(container, prefix, file, title, headers);
   const metadata = { ...(title ? { title } : {}), [WEEK_METADATA]: weekId };
+  const own = await weekFolder(container, weekId);
+  if (own) {
+    await container.getBlockBlobClient(`${own}/index.html`).uploadFile(file, { ...headers, metadata });
+    console.error(`[upload-dashboard] uploaded ${own}/index.html (week ${weekId}, its existing folder)`);
+    return own;
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     const { slug, claim } = await chooseSlug(prefix, weekId, (s) => folderOwner(container, s, weekId));
     try {
@@ -285,7 +303,7 @@ async function deployAzure(prefix, dir) {
   const weekId = process.env.WALRUS_WEEK_ID || '';
   const slug = await deployIndex(container, prefix, weekId, index);
   if (slug !== prefix) {
-    console.error(`[upload-dashboard] ${prefix}/ holds another week — deploying ${weekId || 'this one'} to ${slug}/`);
+    console.error(`[upload-dashboard] deploying ${weekId || 'this week'} to ${slug}/, not ${prefix}/`);
   }
 
   for (const file of files) {

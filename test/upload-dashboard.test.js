@@ -193,9 +193,36 @@ test('a folder claimed between the check and the upload is not shared', () => wi
   assert.equal(reports.blobs.get('bicep/index.html').body, 'other');
 }));
 
-test('a hand deploy without a week ID keeps the folder owner', () => withIndex(async (index) => {
+test('a hand deploy goes to the week its title date matches, and never over another one', () => withIndex(async (index) => {
   const { deployIndex } = require('../upload-dashboard');
-  const reports = fakeReports({ 'bicep/index.html': { body: 'x', metadata: { weekid: '2026-11-20-bicep' } } });
-  assert.equal(await deployIndex(reports, 'bicep', '', index), 'bicep');
-  assert.equal(reports.blobs.get('bicep/index.html').metadata.weekid, '2026-11-20-bicep');
+  fs.writeFileSync(index, '<title>Bicep - Survey Dashboard (08/03/2024)</title>');
+  const title = (date) => encodeURIComponent(`Bicep - Survey Dashboard (${date})`);
+  const newer = { body: 'newer', metadata: { weekid: '2026-11-20-bicep', title: title('20/11/2026') } };
+
+  // Free: claimed. Its own week, stamped or from before week IDs: replaced, and the owner is kept.
+  const free = fakeReports();
+  assert.equal(await deployIndex(free, 'bicep', '', index), 'bicep');
+  for (const metadata of [{ weekid: '2024-03-08-bicep' }, { title: title('08/03/2024') }]) {
+    const own = fakeReports({ 'bicep/index.html': { body: 'old', metadata } });
+    assert.equal(await deployIndex(own, 'bicep', '', index), 'bicep');
+    assert.notEqual(own.blobs.get('bicep/index.html').body, 'old');
+    assert.equal(own.blobs.get('bicep/index.html').metadata.weekid, metadata.weekid);
+  }
+
+  // Another week's: goes to its own dated folder, which may already be there.
+  for (const extra of [{}, { 'bicep-2024-03-08/index.html': { body: 'old', metadata: { weekid: '2024-03-08-bicep' } } }]) {
+    const taken = fakeReports({ 'bicep/index.html': newer, ...extra });
+    assert.equal(await deployIndex(taken, 'bicep', '', index), 'bicep-2024-03-08');
+    assert.equal(taken.blobs.get('bicep/index.html').body, 'newer');
+  }
+}));
+
+test('a hand deploy with no date in its title stops instead of guessing', () => withIndex(async (index) => {
+  const { deployIndex } = require('../upload-dashboard');
+  for (const metadata of [{ weekid: '2026-11-20-bicep' }, {}]) {
+    const reports = fakeReports({ 'bicep/index.html': { body: 'x', metadata } });
+    await assert.rejects(deployIndex(reports, 'bicep', '', index), /WALRUS_WEEK_ID/);
+    assert.equal(reports.blobs.get('bicep/index.html').body, 'x');
+  }
+  assert.equal(await deployIndex(fakeReports(), 'bicep', '', index), 'bicep');
 }));

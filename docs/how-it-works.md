@@ -475,7 +475,9 @@ So a past week that runs after a newer week on the same topic never replaces it.
 with no `weekid` (a dashboard from before this rule) is the week's own when the date in its title,
 `… (DD/MM/YYYY)`, is the week's date. Otherwise it counts as another week's. The upload
 claims an empty folder with a conditional write, so two runs never share one. A hand deploy
-with no `WALRUS_WEEK_ID` writes to `{slug}` and keeps the week that is already there.
+with no `WALRUS_WEEK_ID` goes by the date in its own title: to `{slug}` when that is empty or shows
+the same date, else to `{slug}-{YYYY-MM-DD}`. When it can't tell which week it is, it stops and asks
+for `WALRUS_WEEK_ID`.
 
 ### Reserved dashboard slugs
 

@@ -184,19 +184,49 @@ function titleDate(metadata) {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
 }
 
-// The week ID stored on {slug}/index.html: null when there is no dashboard, '' when it has none.
-// A dashboard from before week IDs is `weekId`'s own when its title has that week's date, so a
-// re-run replaces it and the link that was emailed keeps working.
-async function folderOwner(container, slug, weekId = '') {
+// The metadata on {slug}/index.html, or null when there is no dashboard.
+async function indexMetadata(container, slug) {
   try {
-    const { metadata } = await container.getBlobClient(`${slug}/index.html`).getProperties();
-    const owner = (metadata && metadata[WEEK_METADATA]) || '';
-    const date = /\d{4}-\d{2}-\d{2}/.exec(weekId);
-    return !owner && date && titleDate(metadata) === date[0] ? weekId : owner;
+    return (await container.getBlobClient(`${slug}/index.html`).getProperties()).metadata || {};
   } catch (err) {
     if (err.statusCode === 404) return null;
     throw err;
   }
+}
+
+// The week ID stored on {slug}/index.html: null when there is no dashboard, '' when it has none.
+// A dashboard from before week IDs is `weekId`'s own when its title has that week's date, so a
+// re-run replaces it and the link that was emailed keeps working.
+async function folderOwner(container, slug, weekId) {
+  const metadata = await indexMetadata(container, slug);
+  if (!metadata) return null;
+  const owner = metadata[WEEK_METADATA] || '';
+  const date = /\d{4}-\d{2}-\d{2}/.exec(weekId);
+  return !owner && date && titleDate(metadata) === date[0] ? weekId : owner;
+}
+
+// A hand deploy has no week ID, so it goes by the date in its page title: to {slug} when that is free
+// or shows the same date, else to {slug}-{date}. It never replaces a dashboard it can't match.
+async function deployByHand(container, prefix, file, title, headers) {
+  const date = titleDate({ title });
+  const slugs = date && !prefix.endsWith(date) ? [prefix, `${prefix}-${date}`] : [prefix];
+  for (const slug of slugs) {
+    const current = await indexMetadata(container, slug);
+    const owner = (current && current[WEEK_METADATA]) || '';
+    const ownerDate = (/\d{4}-\d{2}-\d{2}/.exec(owner) || [''])[0];
+    const sameWeek = date && (ownerDate === date || titleDate(current) === date);
+    if (current && !sameWeek) continue;
+    await container.getBlockBlobClient(`${slug}/index.html`).uploadFile(file, {
+      ...headers,
+      metadata: { ...(title ? { title } : {}), ...(owner ? { [WEEK_METADATA]: owner } : {}) },
+      ...(current ? {} : { conditions: { ifNoneMatch: '*' } }),
+    });
+    console.error(`[upload-dashboard] uploaded ${slug}/index.html`);
+    return slug;
+  }
+  throw new Error(`${slugs.join('/ and ')}/ already held by another week's dashboard`
+    + `${date ? '' : ", or one this page can't be matched to (its title has no date)"}`
+    + ' — set WALRUS_WEEK_ID to the week ID of this survey, or use another --survey name');
 }
 
 // Upload index.html first, as the claim on the folder, and return the folder used. A free
@@ -204,14 +234,7 @@ async function folderOwner(container, slug, weekId = '') {
 async function deployIndex(container, prefix, weekId, file) {
   const title = dashboardTitle(file);
   const headers = { blobHTTPHeaders: { blobContentType: CONTENT_TYPES['.html'] } };
-  if (!weekId) {
-    // A hand deploy keeps the week the folder already belongs to.
-    const owner = await folderOwner(container, prefix);
-    const metadata = { ...(title ? { title } : {}), ...(owner ? { [WEEK_METADATA]: owner } : {}) };
-    await container.getBlockBlobClient(`${prefix}/index.html`).uploadFile(file, { ...headers, metadata });
-    console.error(`[upload-dashboard] uploaded ${prefix}/index.html`);
-    return prefix;
-  }
+  if (!weekId) return deployByHand(container, prefix, file, title, headers);
   const metadata = { ...(title ? { title } : {}), [WEEK_METADATA]: weekId };
   for (let attempt = 0; attempt < 3; attempt++) {
     const { slug, claim } = await chooseSlug(prefix, weekId, (s) => folderOwner(container, s, weekId));
@@ -258,11 +281,11 @@ async function deployAzure(prefix, dir) {
   const index = files.find((f) => path.relative(dir, f) === 'index.html');
   if (!index) throw new Error(`No index.html in ${dir}`);
 
-  // WALRUS_WEEK_ID is set by processor.js. Without it (a hand deploy) the folder is the slug.
+  // WALRUS_WEEK_ID is set by processor.js. A hand deploy has none.
   const weekId = process.env.WALRUS_WEEK_ID || '';
   const slug = await deployIndex(container, prefix, weekId, index);
   if (slug !== prefix) {
-    console.error(`[upload-dashboard] ${prefix}/ holds another week — deploying ${weekId} to ${slug}/`);
+    console.error(`[upload-dashboard] ${prefix}/ holds another week — deploying ${weekId || 'this one'} to ${slug}/`);
   }
 
   for (const file of files) {

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{SURVEY_NAME}} - Survey Dashboard ({{DATE}})</title>
+    <title>Walrus - {{SURVEY_NAME}} ({{DATE}})</title>
     <!-- Context for the YakShaver bug-report widget (portal/public/yakshaver.js) -->
     <meta name="walrus-survey" content="{{SURVEY_NAME}}" />
     <meta name="walrus-date" content="{{DATE}}" />
@@ -652,13 +652,13 @@
         <!-- DS Sidebar navigation -->
         <aside class="ds-sidebar no-print">
             <!-- On the Walrus portal, / is the list of every survey dashboard -->
-            <a href="/" title="All surveys" class="flex items-center gap-2.5 px-1 mb-7 no-underline whitespace-nowrap">
+            <a href="/" title="All Chewing the Fats" class="flex items-center gap-2.5 px-1 mb-7 no-underline whitespace-nowrap">
                 <img src="{{SSW_LOGO}}" alt="SSW" class="h-6 w-auto flex-shrink-0" />
                 <span class="h-8 w-px bg-ssw-gray-200 flex-shrink-0" aria-hidden="true"></span>
                 <span class="walrus-mark h-9 w-9 flex-shrink-0" aria-hidden="true">{{WALRUS_LOGO_SVG}}</span>
                 <div class="min-w-0">
                     <p class="font-bold text-lg text-ssw-charcoal leading-none" style="letter-spacing:-0.02em;">SSW.Walrus</p>
-                    <p class="text-xs text-ssw-gray-500 mt-1">Survey Intelligence</p>
+                    <p class="text-xs text-ssw-gray-500 mt-1">CTF Intelligence</p>
                 </div>
             </a>
             <p class="px-3 mb-2 text-[0.7rem] font-semibold uppercase tracking-wider text-ssw-gray-400">Chapters</p>
@@ -678,15 +678,15 @@
                     <!-- Back to the portal's list of every survey. Hidden until the
                          script below finds the Walrus portal (on surge or a local
                          file, / is not the portal, so there is nowhere to go back to). -->
-                    <a id="walrus-portal-link" href="/" class="ds-backlink no-print" title="Back to all surveys on the Walrus portal" aria-label="All surveys" hidden>
+                    <a id="walrus-portal-link" href="/" class="ds-backlink no-print" title="Back to all Chewing the Fats on the Walrus portal" aria-label="All Chewing the Fats" hidden>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-                        <span class="hidden sm:inline">All surveys</span>
+                        <span class="hidden sm:inline">All CTFs</span>
                     </a>
                     <!-- The sidebar (and its Walrus brand) is hidden below lg -->
-                    <a href="/" title="All surveys" class="flex-shrink-0 lg:hidden"><span class="walrus-mark h-9 w-9" aria-hidden="true">{{WALRUS_LOGO_SVG}}</span></a>
+                    <a href="/" title="All Chewing the Fats" class="flex-shrink-0 lg:hidden"><span class="walrus-mark h-9 w-9" aria-hidden="true">{{WALRUS_LOGO_SVG}}</span></a>
                     <div class="min-w-0">
                         <h1 class="text-lg md:text-2xl text-ssw-charcoal truncate"><span class="font-bold">{{SURVEY_NAME}}</span></h1>
-                        <p class="text-ssw-gray-500 text-sm font-medium">Survey Analysis Dashboard &middot; {{RESPONSE_COUNT}} responses &middot; {{COMPLETION_RATE}}% completion</p>
+                        <p class="text-ssw-gray-500 text-sm font-medium">Chewing the Fat &middot; {{RESPONSE_COUNT}} responses &middot; {{COMPLETION_RATE}}% completion</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-4 flex-shrink-0">
@@ -809,7 +809,7 @@
             <div class="flex items-center justify-center gap-2 mb-2">
                 <!-- Official SSW logo (inlined as a data URI by build-dashboard.py) -->
                 <img src="{{SSW_LOGO}}" alt="SSW" class="h-5 w-auto" />
-                <span class="text-ssw-gray-400">Walrus &middot; Survey Analysis Dashboard</span>
+                <span class="text-ssw-gray-400">Walrus &middot; Chewing the Fat</span>
             </div>
             <p class="text-ssw-gray-400">{{GENERATED_AT}}</p>
         </footer>

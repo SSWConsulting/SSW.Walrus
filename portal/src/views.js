@@ -12,7 +12,7 @@ export const auDate = (date) => new Intl.DateTimeFormat('en-AU', {
   day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Australia/Brisbane',
 }).format(date);
 
-const NAV = [['/', 'Surveys', 'surveys'], ['/people', 'People', 'people'], ['/compare', 'Compare', 'compare'], ['/rules', 'Rules', 'rules'], ['/insights', 'Insights', 'insights']];
+const NAV = [['/', 'CTFs', 'surveys'], ['/people', 'People', 'people'], ['/compare', 'Compare', 'compare'], ['/rules', 'Rules', 'rules'], ['/insights', 'Insights', 'insights']];
 
 // Every portal page. `styles` names extra stylesheets under /assets/ (e.g. 'people' -> /assets/people.css);
 // `active` marks the current section in the nav; `wide` widens <main> for tables and grids.
@@ -28,13 +28,13 @@ export function shell(title, body, user, { styles = [], active = '', wide = fals
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)} · SSW.Walrus</title>
+<title>Walrus - ${escapeHtml(title)}</title>
 <link rel="icon" type="image/svg+xml" href="/walrus-logo.svg">
 <link rel="stylesheet" href="/portal.css">
 ${styles.map((name) => `<link rel="stylesheet" href="/assets/${escapeHtml(name)}.css">`).join('\n')}
 </head>
 <body>
-<header class="topbar"><a href="/" class="brand"><img class="brand-ssw" src="/ssw-logo.png" alt="SSW"><span class="brand-divider" aria-hidden="true"></span><span class="walrus-mark" aria-hidden="true">${WALRUS_SVG}</span><span class="brand-text"><span class="brand-name">SSW.Walrus</span><span class="brand-sub">Survey Intelligence</span></span></a>${nav}${account}</header>
+<header class="topbar"><a href="/" class="brand"><img class="brand-ssw" src="/ssw-logo.png" alt="SSW"><span class="brand-divider" aria-hidden="true"></span><span class="walrus-mark" aria-hidden="true">${WALRUS_SVG}</span><span class="brand-text"><span class="brand-name">SSW.Walrus</span><span class="brand-sub">CTF Intelligence</span></span></a>${nav}${account}</header>
 <main${wide ? ' class="wide"' : ''}>${body}</main>
 <script src="/walrus.js" defer></script>
 </body>
@@ -45,7 +45,7 @@ export function surveysPage(surveys, user) {
   const items = surveys.length
     ? surveys.map((s) => `<li><a href="/${encodeURIComponent(s.slug)}/"><span class="title">${escapeHtml(s.title)}</span><span class="date">${escapeHtml(auDate(s.updated))}</span></a></li>`).join('')
     : '<li class="empty">No dashboards yet.</li>';
-  return shell('Chewing the Fat dashboards', `<h1>Chewing the Fat dashboards</h1><p class="lead">Each week's survey digest, newest first.</p><ul class="surveys">${items}</ul>`, user);
+  return shell('Chewing the Fats', `<h1>Chewing the Fat dashboards</h1><p class="lead">Each week's Chewing the Fat digest, newest first.</p><ul class="surveys">${items}</ul>`, user);
 }
 
 export function messagePage(title, message, action = '') {
@@ -67,5 +67,5 @@ export function avatar(name, photoUrl, px = 32) {
 
 // What a cross-survey page shows before the first walrus.db exists.
 export function noHistoryPage(user) {
-  return shell('No history yet', '<section class="message"><h1>No history yet</h1><p>Walrus has not built its cross-survey history yet. The weekly dashboards still work.</p><a class="button" href="/">All dashboards</a></section>', user, { styles: ['portal-pages'] });
+  return shell('No history yet', '<section class="message"><h1>No history yet</h1><p>Walrus has not built its history across Chewing the Fats yet. The weekly dashboards still work.</p><a class="button" href="/">All dashboards</a></section>', user, { styles: ['portal-pages'] });
 }

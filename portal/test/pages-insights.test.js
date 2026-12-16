@@ -122,12 +122,12 @@ test('rules index lists every rule with weeks rated and latest mean', async () =
   assert.match(cards[0], /href="\/rules\/ai-cli-tools"/);
   assert.match(cards[0], /Do you use AI CLI tools\?/);
   assert.match(cards[0], /Rated in 2 weeks/);
-  assert.match(cards[0], /Latest mean 4\.3/);
+  assert.match(cards[0], /rule-mean">4\.3</);
   assert.match(cards[0], /27\/11\/2026/);
   assert.match(cards[1], /href="\/rules\/dotnet-aspire"/);
   assert.match(cards[1], /Rated in 1 week\b/);
   // 4,4,3,5,2,4 -> 22/6 = 3.7
-  assert.match(cards[1], /Latest mean 3\.7/);
+  assert.match(cards[1], /rule-mean">3\.7</);
 });
 
 test('rule page shows each week\'s rating distribution and that week\'s comments', async () => {

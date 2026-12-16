@@ -88,9 +88,11 @@ test('a report with no stored week takes the survey date in its title, else goes
     'no-date-here': { title: 'No date here', date: '2026-12-08T00:00:00Z' },
     'typo': { title: 'Typo - Survey Dashboard (99/99/2026)', date: '2026-12-08T00:00:00Z' }, // not a date: must not break the page
     'rolls-over': { title: 'Q&amp;A - Survey Dashboard (30/02/2026)', date: '2026-12-08T00:00:00Z' },
+    'new-title': { title: 'Walrus - Aspire (05/09/2026)', date: '2026-12-08T00:00:00Z' },
   });
   const { html } = await get(surveyRoutes, '/', { reports });
   assert.match(html, /<span class="title">Bicep<\/span>[\s\S]{0,80}04\/09\/2026/);
+  assert.match(html, /<span class="title">Aspire<\/span>[\s\S]{0,80}05\/09\/2026/);
   const order = ['AI CLI tools (again)', '/bicep/', '/dotnet-aspire/', '/ai-cli-tools-may/', '/no-date-here/'].map((t) => html.indexOf(t));
   assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])), `newest first, undated last: ${order}`);
   assert.match(html, /Q&amp;A - Survey Dashboard \(30\/02\/2026\)/);
@@ -125,7 +127,7 @@ test('a year shows only that year, and search keeps it', async () => {
 
   // The counts follow the search, and the year links keep it.
   const both = await get(surveyRoutes, '/?q=aspire&year=2025');
-  assert.match(both.html, /No surveys match/);
+  assert.match(both.html, /No Chewing the Fats match/);
   assert.match(both.html, /<a href="\/\?q=aspire&amp;year=2026"><span>2026<\/span><span class="year-count">1<\/span>/);
   assert.match(both.html, /<a href="\/\?q=aspire&amp;year=2025" aria-current="true"><span>2025<\/span><span class="year-count">0<\/span>/);
 });
@@ -148,7 +150,7 @@ test('search filters by topic', async () => {
 
   const none = await get(surveyRoutes, '/?q=%3Cscript%3Ezzz');
   assert.match(none.html, /value="&lt;script&gt;zzz"/);
-  assert.match(none.html, /No surveys match/);
+  assert.match(none.html, /No Chewing the Fats match/);
   assertCspSafe(none.html);
 
   const older = await get(surveyRoutes, '/?q=OLD%20WEEK');

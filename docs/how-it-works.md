@@ -114,7 +114,7 @@ pick it up automatically. Renderer notes worth knowing:
   verbatim and who left it blank; each People card lists every question with that person's
   answer or "No answer". Both read one answer matrix (`answer_matrix()`) built from the
   code-extracted arrays, and link to each other (a name opens the person, a Q tag the question).
-- **Back to the portal** — an "All surveys" button in the top bar links to `/`. It shows only
+- **Back to the portal** — an "All CTFs" button in the top bar links to `/`. It shows only
   when `/auth/me` answers, so it never appears on surge or a local file.
 - **Report a bug** — YakShaver's widget, loaded from the same `/auth/me` answer (see
   [Report a bug](#report-a-bug-yakshaver-anywhere)). The dashboard file holds no key.

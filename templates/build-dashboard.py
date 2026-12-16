@@ -1641,7 +1641,7 @@ def main():
         "{{SSW_LOGO}}": logo_data_uri(),
         "{{WALRUS_LOGO}}": logo_data_uri("walrus-logo.svg"),
         "{{WALRUS_LOGO_SVG}}": inline_svg("walrus-logo.svg"),
-        "{{SURVEY_NAME}}": esc(meta.get("surveyName") or meta.get("topic") or "Survey"),
+        "{{SURVEY_NAME}}": esc(meta.get("surveyName") or meta.get("topic") or "Chewing the Fat"),
         "{{DATE}}": esc(meta.get("dateRange") or ""),
         "{{RESPONSE_COUNT}}": esc(meta.get("responseCount") or 0),
         "{{COMPLETION_RATE}}": esc(meta.get("completionRate") or 100),

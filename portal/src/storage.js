@@ -28,6 +28,7 @@ const unescapeHtml = (text) => text.replace(/&(amp|lt|gt|quot|#39|#x27);/g,
 
 // One survey per top-level folder that holds an index.html. upload-dashboard.js stores
 // the dashboard's <title> as URI-encoded blob metadata so the list needs no blob reads.
+// The "Walrus - " that starts every tab title is not part of the survey's name.
 export async function listSurveys(container) {
   const surveys = [];
   for await (const blob of container.listBlobsFlat({ includeMetadata: true })) {
@@ -35,7 +36,7 @@ export async function listSurveys(container) {
     if (!match) continue;
     surveys.push({
       slug: match[1],
-      title: metadataText(blob.metadata?.title) || match[1].replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()),
+      title: metadataText(blob.metadata?.title).replace(/^Walrus - /, '') || match[1].replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()),
       updated: blob.properties.lastModified,
     });
   }

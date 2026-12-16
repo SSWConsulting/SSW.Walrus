@@ -84,8 +84,14 @@ The portal reads `data/walrus.db` from blob storage. The weekly job rebuilds it 
 - A **portal-only** change that reads columns the db already has: live at the deploy.
 - A change to **the builder or the schema**: the portal must work with the old db until the next rebuild
   (the People page does this for the `current` column, for example). Test that case.
-  It goes fully live at the next weekly run. To make it live sooner, ask Brady before you run
-  `node scripts/rebuild-warehouse.js --account <account>` against prod: it rewrites the db that everyone reads.
+  It goes fully live at the next job run: the job rebuilds `walrus.db` with the image of the latest deploy.
+  To make it live sooner, ask Brady, then run the **Rebuild walrus.db** workflow
+  (`gh workflow run rebuild-warehouse.yml`, `-f enrich=true` to run the AI labels too). It rewrites the db
+  that everyone reads. Nobody needs a blob data role for it.
+- Before a manual rebuild, find out if job runs are rebuilding (`az containerapp job execution list`, or ask
+  the agent that runs a back-fill). A rebuild holds the `walrus.lock` lease, and a job run that waits more
+  than 2 minutes for it gives up and ends Cancelled. While job runs come every few minutes, do not
+  rebuild by hand: the next job run already uses the new builder.
 
 ## Things that are not yours to do
 

@@ -111,10 +111,11 @@ def test_builds_all_tables_from_fixture_weeks():
     finn = db.execute("SELECT name_slug, office, weeks_answered FROM people WHERE display_name=?",
                       ("Finn O'Brien",)).fetchone()
     assert finn == ("finn-obrien", None, 2), finn
-    # current staff from the roster; past staff 0; nobody matched to SSW.People is unknown (NULL)
+    # current staff from the roster; past staff 0; someone SSW.People does not know who answered
+    # a recent week is current
     current = dict(db.execute("SELECT ssw_people_slug, current FROM people WHERE ssw_people_slug IS NOT NULL"))
     assert current["ava-nguyen"] == 1 and current["dan-wright"] == 0, current
-    assert db.execute("SELECT current FROM people WHERE display_name=?", ("Finn O'Brien",)).fetchone() == (None,)
+    assert db.execute("SELECT current FROM people WHERE display_name=?", ("Finn O'Brien",)).fetchone() == (1,)
     # quotes from every source, keyed to a person and a qid
     srcs = {r[0]: r[1] for r in db.execute("SELECT source, COUNT(*) FROM quotes GROUP BY source")}
     assert srcs == {"theme": 1, "standout": 1, "notable": 1, "story": 1}, srcs
@@ -212,6 +213,39 @@ def test_null_person_key_rows_are_skipped():
     assert count(db, "answers") == 2
     assert count(db, "blockers") == 0
     assert count(db, "people", "WHERE display_name IN ('—', 'Pat Kim')") == 0
+
+
+def test_unknown_person_with_no_recent_answer_is_past_staff():
+    # 9 weeks. Old Timer answered only the first, so none of the newest 8. The roster says Kept
+    # Around is current although they stopped answering: SSW.People wins for someone it knows.
+    root = tempfile.mkdtemp()
+    qs = [("q1", "rating", "How good?", [])]
+    kept = key("kept@example.com")
+    for i in range(9):
+        people = [("New Starter", key("new@example.com"), {"q1": 4})]
+        if i == 0:
+            people += [("Old Timer", key("old@example.com"), {"q1": 3}), ("Kept Around", kept, {"q1": 5})]
+        write_week(root, f"2026-{i + 1:02d}-01-ctf-w{i}", qs, people)
+    (Path(root) / "roster.json").write_text(json.dumps({"version": 1, "people": {
+        kept: {"office": "Sydney", "role": "Admins", "sswPeopleSlug": "kept-around", "current": True}}}))
+    db, _ = build(root)
+    current = dict(db.execute("SELECT display_name, current FROM people"))
+    assert current == {"New Starter": 1, "Old Timer": 0, "Kept Around": 1}, current
+
+
+def test_shared_mailbox_is_not_a_person():
+    root = tempfile.mkdtemp()
+    write_week(root, "2026-11-20-ctf-a", [("q1", "rating", "How good?", [])],
+               [("Ann Lee", key("ann@example.com"), {"q1": 4}), ("Info", key("info@example.com"), {"q1": 1})])
+    path = Path(root) / "weeks" / "2026-11-20-ctf-a" / "consolidated.json"
+    cons = json.loads(path.read_text())
+    cons["blockers"] = {"people": [{"respondent": "Info", "personKey": key("info@example.com"),
+                                    "severity": "low", "blockedBy": "Adam", "detail": "x"}]}
+    path.write_text(json.dumps(cons))
+    db, _ = build(root)
+    assert [r[0] for r in db.execute("SELECT display_name FROM people")] == ["Ann Lee"]
+    assert count(db, "answers") == 1 and count(db, "blockers") == 0
+    assert db.execute("SELECT response_count FROM weeks").fetchone() == (1,)
 
 
 def test_name_slug_collision_gets_suffix():

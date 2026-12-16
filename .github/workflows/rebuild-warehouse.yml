@@ -1,0 +1,62 @@
+name: Rebuild walrus.db
+
+# Rebuilds data/walrus.db from every stored week (scripts/rebuild-warehouse.js): fetches the
+# SSW.People roster again, builds with the builder in this commit, and uploads roster.json and
+# walrus.db. The weekly job does this after each CTF; run it by hand to put a builder change live
+# without waiting for the next CTF. No email, no dashboards. Runs as the deploy identity, which
+# reads the storage account key, so nobody needs a blob data role.
+
+on:
+  workflow_dispatch:
+    inputs:
+      enrich:
+        description: 'Run the AI enrichment step too. Off = keep the cached labels as they are.'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  id-token: write   # required for OIDC
+  contents: read
+
+# The script also holds the walrus.lock lease, so this waits for a rebuild the job is doing.
+concurrency:
+  group: rebuild-warehouse-${{ vars.WALRUS_ENVIRONMENT || 'staging' }}
+  cancel-in-progress: false
+
+env:
+  WALRUS_ENVIRONMENT: ${{ vars.WALRUS_ENVIRONMENT || 'staging' }}
+  AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP || 'rg-walrus-staging' }}
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Rebuild
+        env:
+          ENRICH: ${{ inputs.enrich }}
+        run: |
+          set -euo pipefail
+          ACCOUNT="sawalrus${WALRUS_ENVIRONMENT}web"
+          KEY=$(az storage account keys list -n "$ACCOUNT" -g "$AZURE_RESOURCE_GROUP" --query "[0].value" -o tsv)
+          echo "::add-mask::$KEY"
+          flags=()
+          if [[ "$ENRICH" != "true" ]]; then flags=(--no-enrich); fi
+          DATA_STORAGE_KEY="$KEY" node scripts/rebuild-warehouse.js --account "$ACCOUNT" "${flags[@]}" 2>&1 \
+            | tee "$RUNNER_TEMP/out.txt"
+          { echo '```'; cat "$RUNNER_TEMP/out.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

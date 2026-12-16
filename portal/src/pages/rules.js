@@ -2,7 +2,7 @@ import { avatar, escapeHtml, noHistoryPage } from '../views.js';
 import { readingDb, segmentMatcher } from './stub.js';
 import { answersOf, barList, dmy, notFound, page, ratingDistribution } from './compare.js';
 
-// /rules              every SSW rule the team has rated, with how many weeks and the latest mean
+// /rules              every SSW rule the team has rated, with how many weeks and its latest mean rating
 // /rules/{ruleSlug}   one rule: each week's rating distribution and that week's comments on it
 // The rule slug is the last path segment of the rule URL (…/rules/ai-cli-tools -> ai-cli-tools).
 // Comments are free-text answers in that week whose question is about this rule, or links it.
@@ -62,10 +62,10 @@ function indexPage(db, user) {
     return `<a class="card rule-card" href="/rules/${encodeURIComponent(rule.slug)}">
 <h2>${escapeHtml(rule.title)}</h2>
 <p class="muted small">Rated in ${weeks} ${weeks === 1 ? 'week' : 'weeks'} · latest ${dmy(latest.survey_date)}</p>
-<p class="rule-mean">${d.mean ? `Latest mean ${d.mean}<span class="muted"> / 5</span>` : '<span class="muted">No ratings</span>'}</p></a>`;
+<p class="rule-mean">${d.mean ? `${d.mean}<span class="muted"> / 5</span>` : '<span class="muted">No ratings</span>'}</p></a>`;
   }).join('');
   const body = `<h1>Rules</h1>
-<p class="lead">Every SSW rule the team has rated in a Chewing the Fat survey, most recently rated first.</p>
+<p class="lead">Every SSW rule the team has rated in a Chewing the Fat, most recently rated first.</p>
 ${rules.length ? `<div class="grid">${cards}</div>` : '<p class="card muted">No rule has been rated yet.</p>'}`;
   return page('Rules', body, user, 'rules');
 }

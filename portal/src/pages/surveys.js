@@ -52,7 +52,7 @@ function homeHref(q, year) {
 // match stays in the filter with a 0.
 export function weeksPage({ found, years, q, year }, user) {
   const weeks = year ? found.filter((w) => yearOf(w) === year) : found;
-  const search = `<form class="search" method="get" action="/" role="search"><input type="search" name="q" value="${escapeHtml(q)}" placeholder="Search topics and headlines" aria-label="Search surveys">${year ? `<input type="hidden" name="year" value="${year}">` : ''}<button type="submit">Search</button></form>`
+  const search = `<form class="search" method="get" action="/" role="search"><input type="search" name="q" value="${escapeHtml(q)}" placeholder="Search topics and headlines" aria-label="Search Chewing the Fats">${year ? `<input type="hidden" name="year" value="${year}">` : ''}<button type="submit">Search</button></form>`
     + (q ? `<p class="muted small search-note">${weeks.length} matching &ldquo;${escapeHtml(q)}&rdquo;${year ? ` in ${year}` : ''} · <a href="/">Show all</a></p>` : '');
   const yearLink = (value, label, n) => `<li><a href="${escapeHtml(homeHref(q, value))}"${value === year ? ' aria-current="true"' : ''}><span>${label}</span><span class="year-count">${n}</span></a></li>`;
   const filter = years.length
@@ -60,9 +60,9 @@ export function weeksPage({ found, years, q, year }, user) {
     : '';
   const list = years.map((y) => [y, weeks.filter((w) => yearOf(w) === y)]).filter(([, items]) => items.length)
     .map(([y, items]) => `<h2 class="year-heading">${y}</h2><ul class="surveys weeks">${items.map(weekItem).join('')}</ul>`).join('')
-    || `<ul class="surveys"><li class="empty">${q ? 'No surveys match that search.' : 'No dashboards yet.'}</li></ul>`;
-  return shell('Chewing the Fat dashboards',
-    `<h1>Chewing the Fat dashboards</h1><p class="lead">Each week's survey digest, newest first.</p><div class="survey-browser">${filter}<div>${search}${list}</div></div>`,
+    || `<ul class="surveys"><li class="empty">${q ? 'No Chewing the Fats match that search.' : 'No dashboards yet.'}</li></ul>`;
+  return shell('Chewing the Fats',
+    `<h1>Chewing the Fat dashboards</h1><p class="lead">Each week's Chewing the Fat digest, newest first.</p><div class="survey-browser">${filter}<div>${search}${list}</div></div>`,
     user, { styles: ['portal-pages', 'people'], active: 'surveys', wide: true });
 }
 

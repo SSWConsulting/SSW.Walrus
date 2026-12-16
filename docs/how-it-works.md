@@ -445,7 +445,7 @@ The job gets `DATA_CONTAINER` and `RAW_CONTAINER`; the portal gets `DATA_CONTAIN
 
 `scripts/rerender-dashboards.js` re-renders every stored week from its `consolidated.json`
 with the current `build-dashboard.py` and uploads only `reports/{dashboardSlug}/index.html`
-(same content type and `title` metadata as `upload-dashboard.js`). When the week has a recap
+(same content type and `title` / `weekid` metadata as `upload-dashboard.js`). When the week has a recap
 video, zero-byte placeholders of `walkthrough.mp4` / `walkthrough-poster.jpg` sit next to the
 temporary page so the player stays in; the video itself is never touched. Code only, no AI.
 When several weeks share a slug (an old week re-run under a slug a newer one used), only the
@@ -472,7 +472,8 @@ empty or already holds the same week:
 3. the week ID itself
 
 So a past week that runs after a newer week on the same topic never replaces it. A folder
-with no `weekid` (a dashboard from before this rule) counts as another week's. The upload
+with no `weekid` (a dashboard from before this rule) is the week's own when the date in its title,
+`… (DD/MM/YYYY)`, is the week's date. Otherwise it counts as another week's. The upload
 claims an empty folder with a conditional write, so two runs never share one. A hand deploy
 with no `WALRUS_WEEK_ID` writes to `{slug}` and keeps the week that is already there.
 

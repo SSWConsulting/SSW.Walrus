@@ -50,7 +50,8 @@ const RESERVED_SLUGS = Object.freeze([
 const WEEK_METADATA = 'weekid';
 
 // The folders a week may use, in order: the topic slug, the slug with the week's date, then
-// the week ID itself (the export's file name, so unique in the SharePoint folder).
+// the week ID itself. (Two exports whose names differ only in emoji, punctuation or extension
+// share a week ID: the back-fill manifest looks for those.)
 function slugCandidates(prefix, weekId) {
   if (!weekId) return [prefix];
   const out = [prefix];
@@ -174,11 +175,24 @@ function dashboardTitle(file) {
 
 const isTaken = (err) => err && (err.statusCode === 409 || err.statusCode === 412);
 
+// The survey date at the end of a dashboard's title, "… (DD/MM/YYYY)", as YYYY-MM-DD. Every
+// version of the template has it, and the title is blob metadata, so no page has to be read.
+function titleDate(metadata) {
+  let title = '';
+  try { title = decodeURIComponent((metadata && metadata.title) || ''); } catch { /* cut mid-character */ }
+  const m = /\((\d{2})\/(\d{2})\/(\d{4})\)\s*$/.exec(title);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+}
+
 // The week ID stored on {slug}/index.html: null when there is no dashboard, '' when it has none.
-async function folderOwner(container, slug) {
+// A dashboard from before week IDs is `weekId`'s own when its title has that week's date, so a
+// re-run replaces it and the link that was emailed keeps working.
+async function folderOwner(container, slug, weekId = '') {
   try {
-    const props = await container.getBlobClient(`${slug}/index.html`).getProperties();
-    return (props.metadata && props.metadata[WEEK_METADATA]) || '';
+    const { metadata } = await container.getBlobClient(`${slug}/index.html`).getProperties();
+    const owner = (metadata && metadata[WEEK_METADATA]) || '';
+    const date = /\d{4}-\d{2}-\d{2}/.exec(weekId);
+    return !owner && date && titleDate(metadata) === date[0] ? weekId : owner;
   } catch (err) {
     if (err.statusCode === 404) return null;
     throw err;
@@ -200,7 +214,7 @@ async function deployIndex(container, prefix, weekId, file) {
   }
   const metadata = { ...(title ? { title } : {}), [WEEK_METADATA]: weekId };
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { slug, claim } = await chooseSlug(prefix, weekId, (s) => folderOwner(container, s));
+    const { slug, claim } = await chooseSlug(prefix, weekId, (s) => folderOwner(container, s, weekId));
     try {
       await container.getBlockBlobClient(`${slug}/index.html`).uploadFile(file, {
         ...headers, metadata, ...(claim ? { conditions: { ifNoneMatch: '*' } } : {}),

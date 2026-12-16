@@ -146,6 +146,20 @@ test('a dashboard with no week ID counts as another week', () => withIndex(async
   assert.equal(reports.blobs.get('bicep/index.html').body, 'legacy');
 }));
 
+test('a dashboard from before week IDs is replaced by its own week, matched on the date in its title', () => withIndex(async (index) => {
+  const { deployIndex } = require('../upload-dashboard');
+  const legacy = (title) => fakeReports({ 'bicep/index.html': { body: 'legacy', metadata: { title: encodeURIComponent(title) } } });
+  const same = legacy('Bicep - Survey Dashboard (09/10/2026)');
+  assert.equal(await deployIndex(same, 'bicep', '2026-10-09-bicep', index), 'bicep');
+  assert.equal(same.blobs.get('bicep/index.html').metadata.weekid, '2026-10-09-bicep');
+
+  for (const title of ['Bicep - Survey Dashboard (16/10/2026)', 'Bicep - Survey Dashboard ()', 'Since (09/10/2026) we use Bicep']) {
+    const other = legacy(title);
+    assert.equal(await deployIndex(other, 'bicep', '2026-10-09-bicep', index), 'bicep-2026-10-09', title);
+    assert.equal(other.blobs.get('bicep/index.html').body, 'legacy', title);
+  }
+}));
+
 test('two weeks on one date with one topic fall back to the week ID', () => withIndex(async (index) => {
   const { deployIndex } = require('../upload-dashboard');
   const reports = fakeReports({

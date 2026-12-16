@@ -116,7 +116,7 @@ def test_joins_by_email_hash_first():
     doc, opener = fetch(data_dir([("AJ Jones", aj), ("Sam Smith", sam)]))
     assert doc["people"][aj]["sswPeopleSlug"] == "alex-jones" and doc["people"][aj]["office"] == "Brisbane"
     assert doc["people"][sam] == {"office": "Newcastle", "role": "Managers", "jobTitle": "Account Manager",
-                                  "sswPeopleSlug": "samuel-smith"}, doc["people"][sam]
+                                  "sswPeopleSlug": "samuel-smith", "current": True}, doc["people"][sam]
 
 
 def test_falls_back_to_name():
@@ -127,7 +127,7 @@ def test_falls_back_to_name():
                                   ("Dan Wright", dan)]), pages)
     # a name: key goes straight to the name match, with no page fetch
     assert doc["people"][beth] == {"office": "Melbourne", "role": "Designers", "jobTitle": "UX Designer",
-                                   "sswPeopleSlug": "beth-jones"}, doc["people"][beth]
+                                   "sswPeopleSlug": "beth-jones", "current": True}, doc["people"][beth]
     assert f"{BASE}/beth-jones/page-data.json" not in opener.calls
     # the page could not be read, so the name match stands
     assert doc["people"][key("chloe2@example.com")]["sswPeopleSlug"] == "chloe-patel"
@@ -143,7 +143,7 @@ def test_empty_role_is_unknown():
 def test_keeps_only_allowed_fields():
     doc, _ = fetch(data_dir([("AJ Jones", key("aj@example.com")), ("Chloe Patel", key("chloe@example.com"))]))
     for entry in doc["people"].values():
-        assert set(entry) == {"office", "role", "jobTitle", "sswPeopleSlug"}, entry
+        assert set(entry) == {"office", "role", "jobTitle", "sswPeopleSlug", "current"}, entry
     text = json.dumps(doc)
     for banned in ("billingRate", "999", "linkedin", "twitter", "@", "skills", "C#"):
         assert banned not in text, banned
@@ -189,6 +189,15 @@ def test_last_name_only_match_needs_a_current_person():
     doc, _ = fetch(data_dir([("Ben Wright", "name:ben wright"), ("Dan Wright", "name:dan wright")]))
     assert "name:ben wright" not in doc["people"]
     assert doc["people"]["name:dan wright"]["sswPeopleSlug"] == "dan-wright"
+    assert doc["people"]["name:dan wright"]["current"] is False
+
+
+def test_person_gone_from_the_feed_is_past_staff():
+    gone = key("gone@example.com")
+    previous = {"version": 1, "fetchedAt": "x", "people": {
+        gone: {"office": "Perth", "role": "Developers", "jobTitle": "x", "sswPeopleSlug": "no-longer-here"}}}
+    doc, _ = fetch(data_dir([("Gone Person", gone)], previous))
+    assert doc["people"][gone] == {**previous["people"][gone], "current": False}
 
 
 def test_name_key_merged_into_email_key_is_not_looked_up_twice():

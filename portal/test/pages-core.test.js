@@ -166,7 +166,7 @@ test('db null falls back to the old plain list', async () => {
 // ---- Task 4.2: People ----
 
 test('people index lists everyone alphabetically with photo, office, weeks answered', async () => {
-  const { status, html } = await get(peopleRoutes, '/people');
+  const { status, html } = await get(peopleRoutes, '/people?alumni=show');
   assert.equal(status, 200);
   const order = ['Ava Nguyen', 'Ben Carter', 'Chloe Patel', 'Dan Wright', 'Eve Moreau', 'Finn O&#39;Brien'].map((n) => html.indexOf(n));
   assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])), `alphabetical: ${order}`);
@@ -179,6 +179,34 @@ test('people index lists everyone alphabetically with photo, office, weeks answe
   assert.match(html, /href="\/people\/finn-obrien"/);
   assert.doesNotMatch(html, /Finn O'Brien/, 'apostrophe escaped');
   assertCspSafe(html);
+});
+
+test('people index hides alumni until the box is unticked, and keeps people of unknown status', async () => {
+  const { html } = await get(peopleRoutes, '/people');
+  assert.doesNotMatch(html, /Dan Wright/, 'Dan is alumni');
+  assert.match(html, /Eve Moreau/, 'Eve is not matched to SSW.People: unknown counts as current');
+  assert.match(html, /<input type="hidden" name="alumni" value="show"><label class="search-check"><input type="checkbox" name="alumni" value="hide" data-autosubmit checked> Hide alumni \(1\)<\/label>/);
+  assertCspSafe(html);
+  // the form sends "show" then "hide" when ticked, and only "show" when unticked
+  assert.doesNotMatch((await get(peopleRoutes, '/people?q=&alumni=show&alumni=hide')).html, /Dan Wright/);
+  const shown = await get(peopleRoutes, '/people?q=&alumni=show');
+  assert.match(shown.html, /Dan Wright <span class="tag">Alumni<\/span>/);
+  assert.match(shown.html, /value="hide" data-autosubmit> Hide alumni/, 'box unticked');
+  assert.equal(count(shown.html, '>Alumni</span>'), 1);
+  // the search keeps the choice
+  const searched = await get(peopleRoutes, '/people?q=wright&alumni=show');
+  assert.match(searched.html, /Dan Wright/);
+  assert.match(searched.html, /<a href="\/people\?alumni=show">Show all<\/a>/);
+  assert.match((await get(peopleRoutes, '/people?q=wright')).html, /Hide alumni \(1\)[\s\S]*0 people matching/);
+});
+
+test('people index works with a walrus.db built before the current column', async () => {
+  const db = fixtureDb();
+  db.exec('ALTER TABLE people DROP COLUMN current');
+  const { status, html } = await get(peopleRoutes, '/people', { db });
+  assert.equal(status, 200);
+  assert.match(html, /Dan Wright/);
+  assert.doesNotMatch(html, /alumni/i);
 });
 
 test('person page shows every week\'s answers grouped by week, newest first, with Qn and a link to the dashboard', async () => {
@@ -358,7 +386,7 @@ test('people map links every respondent of that week', async () => {
 
 test('two people with the same name in a week are left unlinked', async () => {
   const db = fixtureDb();
-  db.exec(`INSERT INTO people VALUES ('pk_ava2', 'Ava Nguyen', 'ava-nguyen-2', NULL, NULL, NULL, NULL, NULL, 1);
+  db.exec(`INSERT INTO people VALUES ('pk_ava2', 'Ava Nguyen', 'ava-nguyen-2', NULL, NULL, NULL, NULL, NULL, 1, NULL);
     INSERT INTO answers VALUES ('2026-11-27-ctf-ai-cli-tools', 'q1', 'pk_ava2', 4, NULL, NULL);`);
   const { json } = await get(historyRoutes, '/api/history/ai-cli-tools', { db });
   assert.equal(json.people['Ava Nguyen'], undefined);

@@ -22,3 +22,8 @@ if (document.querySelector('form.account')) {
     })
     .catch(() => {});
 }
+
+// A filter box (such as "Hide alumni") applies as soon as it changes. Without this script the form's button still works.
+document.querySelectorAll('input[data-autosubmit]').forEach((box) => {
+  box.addEventListener('change', () => box.form.requestSubmit());
+});

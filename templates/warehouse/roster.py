@@ -16,7 +16,8 @@ a different email (someone else), or the match is on last name alone and that pe
 current staff. "name:" keys (no email) go straight to the
 name match.
 
-Only office, role ("Unknown" when empty), jobTitle and sswPeopleSlug are kept. The feed also
+Only office, role ("Unknown" when empty), jobTitle, sswPeopleSlug and current (the feed's isActive)
+are kept. A person who was in an earlier roster but is no longer in the feed at all is not current. The feed also
 carries billing rates, emails and social links; none of it is ever written. If the site cannot be
 read, the previous roster.json is kept as is.
 """
@@ -129,6 +130,7 @@ class _Site:
             "role": str(n.get("role") or "").strip() or "Unknown",
             "jobTitle": str(n.get("jobTitle") or "").strip() or None,
             "sswPeopleSlug": folder.lower(),
+            "current": bool(n.get("isActive")),
         }
 
 
@@ -183,7 +185,7 @@ def fetch_roster(data_dir, opener=urllib.request.urlopen, now=None):
     for pk, name in sorted(_respondent_keys(data_dir).items()):
         if pk in prev_people:
             folder = site.by_slug(prev_people[pk].get("sswPeopleSlug"))
-            people[pk] = site.entry(folder) if folder else prev_people[pk]
+            people[pk] = site.entry(folder) if folder else {**prev_people[pk], "current": False}
             matched["kept"] += 1
             continue
         candidates, resolved = site.candidates(name)

@@ -202,6 +202,62 @@ test('people index hides alumni until the box is unticked, and keeps people of u
   assert.match((await get(peopleRoutes, '/people?q=wright')).html, /Hide alumni \(1\)[\s\S]*0 people matching/);
 });
 
+// Eve gets 14 more weeks in 2025: a rating and a written answer each, one about Blazor.
+function dbWithOldWeeks() {
+  const db = fixtureDb();
+  const eve = db.prepare("SELECT person_key FROM people WHERE name_slug = 'eve-moreau'").get().person_key;
+  for (let i = 1; i <= 14; i += 1) {
+    const date = `2025-${String(Math.ceil(i / 2)).padStart(2, '0')}-${i % 2 ? '10' : '24'}`;
+    const id = `${date}-ctf-old-${i}`;
+    db.prepare('INSERT INTO weeks (week_id, survey_date, topic, dashboard_slug, response_count) VALUES (?, ?, ?, ?, 6)').run(id, date, `Old topic ${i}`, `old-${i}`);
+    db.prepare("INSERT INTO questions (week_id, qid, number, type, about, text, summary) VALUES (?, 'q1', 1, 'rating', 'topic', 'Rate the rule', 'Rate the rule'), (?, 'qt1', 2, 'free-text', 'topic', 'Your experience', 'Your experience')").run(id, id);
+    db.prepare("INSERT INTO answers (week_id, qid, person_key, value_num) VALUES (?, 'q1', ?, 4)").run(id, eve);
+    db.prepare("INSERT INTO answers (week_id, qid, person_key, value_text) VALUES (?, 'qt1', ?, ?)").run(id, eve, i === 3 ? 'Blazor saved us a week.' : `Thoughts on week ${i}.`);
+  }
+  return db;
+}
+
+test('person answers show 10 weeks at a time, with a year filter, a search and a written-only box', async () => {
+  const all = (await get(peopleRoutes, '/people/eve-moreau', { db: dbWithOldWeeks() })).html;
+  const answers = all.slice(all.indexOf('id="answers"'));
+  assert.equal(count(answers, 'class="card week-answers"'), 10, 'first 10 weeks');
+  assert.match(answers, /Show 6 more<\/a> <span class="muted small">10 of 16 weeks shown/);
+  assert.match(answers, /href="\/people\/eve-moreau\?show=20#answers"/);
+  assert.match(answers, /aria-label="Filter answers by year"/);
+  assert.match(answers, /<span>2026<\/span><span class="year-count">2<\/span>/);
+  assert.match(answers, /<span>2025<\/span><span class="year-count">14<\/span>/);
+  assertCspSafe(all);
+
+  const more = (await get(peopleRoutes, '/people/eve-moreau?show=20', { db: dbWithOldWeeks() })).html;
+  assert.equal(count(more.slice(more.indexOf('id="answers"')), 'class="card week-answers"'), 16);
+  assert.doesNotMatch(more, /Show \d+ more/);
+
+  const year = (await get(peopleRoutes, '/people/eve-moreau?year=2026', { db: dbWithOldWeeks() })).html;
+  const inYear = year.slice(year.indexOf('id="answers"'));
+  assert.equal(count(inYear, 'class="card week-answers"'), 2);
+  assert.match(inYear, /2 weeks in 2026/);
+  assert.match(inYear, /<input type="hidden" name="year" value="2026">/);
+
+  // A search that finds an answer keeps only that answer. One that finds the topic keeps the week.
+  const blazor = (await get(peopleRoutes, '/people/eve-moreau?q=blazor', { db: dbWithOldWeeks() })).html;
+  const found = blazor.slice(blazor.indexOf('id="answers"'));
+  assert.equal(count(found, 'class="card week-answers"'), 1);
+  assert.match(found, /Blazor saved us a week\./);
+  assert.doesNotMatch(found, /Rate the rule/);
+  assert.match(found, /1 week matching &ldquo;blazor&rdquo;/);
+  const topic = (await get(peopleRoutes, '/people/eve-moreau?q=aspire', { db: dbWithOldWeeks() })).html;
+  assert.equal(count(topic.slice(topic.indexOf('id="answers"')), '<li><span class="qnum">'), 2, 'the whole .NET Aspire week');
+
+  const written = (await get(peopleRoutes, '/people/eve-moreau?written=1&show=20', { db: dbWithOldWeeks() })).html;
+  const text = written.slice(written.indexOf('id="answers"'));
+  assert.equal(count(text, 'class="card week-answers"'), 15, '.NET Aspire has no written answer');
+  assert.doesNotMatch(text, /Rate the rule/);
+  assert.match(text, /name="written" value="1" data-autosubmit checked/);
+
+  const none = (await get(peopleRoutes, '/people/eve-moreau?q=zzzz', { db: dbWithOldWeeks() })).html;
+  assert.match(none, /No weeks match these filters\./);
+});
+
 test('people index works with a walrus.db built before the current column', async () => {
   const db = fixtureDb();
   db.exec('ALTER TABLE people DROP COLUMN current');

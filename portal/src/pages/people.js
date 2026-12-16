@@ -102,16 +102,64 @@ export function answerHtml(a) {
 
 export const qnum = (n) => (n ? `Q${n}` : '');
 
-// skipWeek: the week the latest-CTF section already shows, so it is not listed twice.
-function answersSection(rows, skipWeek = null) {
-  rows = rows.filter((r) => r.week_id !== skipWeek);
-  const weeks = [];
-  for (const r of rows) {
-    if (!weeks.length || weeks.at(-1).week_id !== r.week_id) weeks.push({ ...r, answers: [] });
-    weeks.at(-1).answers.push(r);
+// How many weeks the answers section shows before "Show more".
+const WEEKS_PAGE = 10;
+
+// The filters on the answers section, read from the page URL: q, year, written, show.
+export function answerFilters(url) {
+  const p = url?.searchParams;
+  const show = Number.parseInt(p?.get('show') || '', 10);
+  return {
+    q: (p?.get('q') || '').trim().slice(0, 100),
+    year: /^\d{4}$/.test(p?.get('year') || '') ? p.get('year') : '',
+    written: p?.get('written') === '1',
+    show: Number.isInteger(show) && show > WEEKS_PAGE ? Math.min(show, 1000) : WEEKS_PAGE,
+  };
+}
+
+// The person page URL for a set of filters. It opens at the answers section.
+function answersHref(slug, { q = '', year = '', written = false, show = WEEKS_PAGE } = {}) {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (year) params.set('year', year);
+  if (written) params.set('written', '1');
+  if (show > WEEKS_PAGE) params.set('show', String(show));
+  return `${personHref(slug)}${params.size ? `?${params}` : ''}#answers`;
+}
+
+const isWritten = (a) => (a.value_num === null || a.value_num === undefined) && !a.options_json && Boolean(a.value_text);
+
+// The week's answers that pass the search and the "written only" box. A search that finds the topic
+// keeps the whole week. Else only the answers whose question or answer text it finds are kept.
+function filterWeek(w, needle, written) {
+  let answers = written ? w.answers.filter(isWritten) : w.answers;
+  if (needle && !fold(w.topic).includes(needle)) {
+    answers = answers.filter((a) => [a.summary, a.text, a.value_text, (parseList(a.options_json) || []).join(' ')]
+      .some((field) => fold(field).includes(needle)));
   }
-  if (!weeks.length) return '';
-  const cards = weeks.map((w) => {
+  return answers.length ? { ...w, answers } : null;
+}
+
+// skipWeek: the week the latest-CTF section already shows, so it is not listed twice.
+function answersSection(rows, slug, filters, skipWeek = null) {
+  rows = rows.filter((r) => r.week_id !== skipWeek);
+  const all = [];
+  for (const r of rows) {
+    if (!all.length || all.at(-1).week_id !== r.week_id) all.push({ ...r, answers: [] });
+    all.at(-1).answers.push(r);
+  }
+  if (!all.length) return '';
+  const { q, written, show } = filters;
+  const needle = fold(q);
+  const yearOf = (w) => String(w.survey_date || '').slice(0, 4);
+  const years = [...new Set(all.map(yearOf).filter(Boolean))];
+  const year = years.includes(filters.year) ? filters.year : '';
+  const found = all.map((w) => filterWeek(w, needle, written)).filter(Boolean);
+  const weeks = year ? found.filter((w) => yearOf(w) === year) : found;
+  const shown = weeks.slice(0, show);
+  const current = { q, year, written, show };
+
+  const cards = shown.map((w) => {
     const link = w.dashboard_slug ? `<a href="${dashboardHref(w.dashboard_slug)}">Open the dashboard</a>` : '';
     const items = w.answers.map((a) => `<li><span class="qnum">${escapeHtml(qnum(a.number))}</span>`
       + `<span class="question">${escapeHtml(a.summary || a.text || a.qid)}</span>${answerHtml(a)}</li>`).join('');
@@ -119,7 +167,32 @@ function answersSection(rows, skipWeek = null) {
       + `<span class="muted small">${escapeHtml(surveyDay(w.survey_date))}</span></div>${link}</header>`
       + `<ol class="answers">${items}</ol></article>`;
   }).join('');
-  return `<section class="person-section"><h2>Answers, week by week</h2><p class="lead muted">${skipWeek ? 'Earlier weeks, newest' : 'Newest'} first. Question numbers match each week's dashboard.</p><div class="stack">${cards}</div></section>`;
+
+  const yearLink = (value, label, n) => `<li><a href="${escapeHtml(answersHref(slug, { ...current, year: value, show: WEEKS_PAGE }))}"${value === year ? ' aria-current="true"' : ''}>`
+    + `<span>${escapeHtml(label)}</span><span class="year-count">${n}</span></a></li>`;
+  const yearNav = years.length > 1
+    ? `<nav class="years" aria-label="Filter answers by year"><h2>Year</h2><ul>${yearLink('', 'All years', found.length)}`
+      + `${years.map((y) => yearLink(y, y, found.filter((w) => yearOf(w) === y).length)).join('')}</ul></nav>`
+    : '';
+  // An unticked box sends nothing, so the box alone says whether "written only" is on.
+  const search = `<form class="search" method="get" action="${escapeHtml(personHref(slug))}#answers" role="search">`
+    + `<input type="search" name="q" value="${escapeHtml(q)}" placeholder="Search topics, questions and answers" aria-label="Search answers">`
+    + (year ? `<input type="hidden" name="year" value="${escapeHtml(year)}">` : '')
+    + `<label class="search-check"><input type="checkbox" name="written" value="1" data-autosubmit${written ? ' checked' : ''}> Written answers only</label>`
+    + '<button type="submit">Search</button></form>';
+  const filtered = Boolean(needle || written || year);
+  const note = filtered
+    ? `<p class="muted small search-note">${escapeHtml(plural(weeks.length, 'week', 'weeks'))}`
+      + `${q ? ` matching &ldquo;${escapeHtml(q)}&rdquo;` : ''}${written ? ' with a written answer' : ''}${year ? ` in ${escapeHtml(year)}` : ''}`
+      + ` · <a href="${escapeHtml(answersHref(slug))}">Show all</a></p>`
+    : '';
+  const more = weeks.length > shown.length
+    ? `<p class="show-more"><a class="button" href="${escapeHtml(answersHref(slug, { ...current, show: show + WEEKS_PAGE }))}">`
+      + `Show ${Math.min(WEEKS_PAGE, weeks.length - shown.length)} more</a> <span class="muted small">${shown.length} of ${weeks.length} weeks shown</span></p>`
+    : '';
+  const list = cards ? `<div class="stack">${cards}</div>${more}` : '<p class="muted">No weeks match these filters.</p>';
+  return `<section class="person-section" id="answers"><h2>Answers, week by week</h2><p class="lead muted">${skipWeek ? 'Earlier weeks, newest' : 'Newest'} first. Question numbers match each week's dashboard.</p>`
+    + `<div class="survey-browser${yearNav ? '' : ' no-years'}">${yearNav}<div>${search}${note}${list}</div></div></section>`;
 }
 
 const SEVERITY = {
@@ -260,7 +333,7 @@ export function contrarianSection(stats, weeks, questions, { whose = 'their', he
     + '</section>';
 }
 
-function personPage(db, person, user) {
+function personPage(db, person, user, filters = answerFilters()) {
   const key = person.person_key;
   const answers = db.prepare(`SELECT a.week_id, a.qid, a.value_num, a.value_text, a.options_json,
       q.number, q.type, q.summary, q.text, w.topic, w.survey_date, w.dashboard_slug
@@ -306,7 +379,7 @@ function personPage(db, person, user) {
     + twinsSection(twins, least, you)
     + contrarianSection(contrarian, weeks, questions, you ? { whose: 'your', heading: 'Where you went against the team' } : {})
     + missedSection(missed, since, who)
-    + blockersSection(blockers) + answersSection(answers, allWeeks.length && answered.has(allWeeks[0].week_id) ? allWeeks[0].week_id : null),
+    + blockersSection(blockers) + answersSection(answers, person.name_slug, filters, allWeeks.length && answered.has(allWeeks[0].week_id) ? allWeeks[0].week_id : null),
     user, STYLES);
 }
 
@@ -320,7 +393,7 @@ export const routes = [{
   async handle({ user, db, params, url }) {
     if (!db) return { status: 200, html: noHistoryPage(user) };
     try {
-      return render(db, user, params, (url?.searchParams.get('q') || '').trim().slice(0, 100), url?.searchParams.getAll('alumni').at(-1) === 'show');
+      return render(db, user, params, url);
     } catch (err) {
       // A walrus.db that opens but cannot be read is treated like a missing one.
       console.warn(`walrus.db unreadable on /people: ${err.message}`);
@@ -330,8 +403,10 @@ export const routes = [{
 }];
 
 // The page for /people or /people/{nameSlug}; throws when walrus.db cannot be read.
-function render(db, user, params, q = '', showAlumni = false) {
+function render(db, user, params, url) {
   if (params.nameSlug === undefined) {
+    const q = (url?.searchParams.get('q') || '').trim().slice(0, 100);
+    const showAlumni = url?.searchParams.getAll('alumni').at(-1) === 'show';
     // A walrus.db built before the roster kept `current` has no such column: then nobody is an alumnus.
     const current = db.prepare('PRAGMA table_info(people)').all().some((c) => c.name === 'current') ? 'current' : 'NULL AS current';
     const people = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, weeks_answered, ${current}
@@ -341,5 +416,5 @@ function render(db, user, params, q = '', showAlumni = false) {
   const person = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, ssw_people_slug, weeks_answered
     FROM people WHERE name_slug = ?`).get(params.nameSlug);
   if (!person) return { status: 404, html: notFound(user) };
-  return { status: 200, html: personPage(db, person, user) };
+  return { status: 200, html: personPage(db, person, user, answerFilters(url)) };
 }

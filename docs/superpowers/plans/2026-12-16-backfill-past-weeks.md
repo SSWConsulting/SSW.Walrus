@@ -160,8 +160,10 @@ deploys to `{slug}-{date}`, and the older dashboard keeps the plain URL.
 
 - **Which weeks are already stored.** The re-render log of the deploy on 16/12/2026 lists five:
   13/11, 20/11, 27/11, 04/12 and 11/12/2026. Read that log again before the first batch. A stored
-  week can run again (same `weekId`), but it costs job time, and if it picks another topic slug its
-  old dashboard stays behind.
+  week can run again (same `weekId`) and deploys to the folder it already has, but it costs job time.
+- **One orphan folder.** `reports/sophiebot-v2-powered-by-gpt/` is the first run of 20/11/2026. The
+  re-run of 14/12 used `sophiebot-v2-gpt/`, before a week kept its folder, so the portal lists the
+  week twice. Someone with Blob Data Contributor on `sawalrusprodweb` deletes the orphan folder.
 - **The shape of a 2019 export.** Graph file downloads returned 401, so no old file was opened.
   The pilot answers this.
 - **Staging.** `sawalrusstagingweb` did not resolve, so staging is possibly not deployed. Then the

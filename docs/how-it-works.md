@@ -467,8 +467,13 @@ node scripts/rerender-dashboards.js --account sawalrus<env>web [--only <weekId>]
 
 A folder in `reports` holds one week. `upload-dashboard.js` writes the week ID (`weekid`
 blob metadata) on `{slug}/index.html`, and the re-render writes it too. `processor.js` gives the
-week ID to the upload in `WALRUS_WEEK_ID`. A deploy uses the first of these folders that is
-empty or already holds the same week:
+week ID to the upload in `WALRUS_WEEK_ID`.
+
+A week that already has a folder (any `index.html` with its `weekid`) always deploys there again.
+The skill picks the topic slug on each run and can pick another one on a re-run, so without this
+the emailed link would break and the old folder would stay on the portal as a second copy.
+
+Otherwise a deploy uses the first of these folders that is empty or already holds the same week:
 
 1. `{slug}`, the topic slug
 2. `{slug}-{YYYY-MM-DD}`, with the date from the week ID

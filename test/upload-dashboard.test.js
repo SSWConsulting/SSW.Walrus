@@ -82,6 +82,9 @@ function fakeReports(initial = {}) {
         },
       };
     },
+    async* listBlobsFlat() {
+      for (const [name, blob] of blobs) yield { name, metadata: blob.metadata || {} };
+    },
     getBlockBlobClient(name) {
       return {
         async uploadFile(file, opts = {}) {
@@ -129,6 +132,20 @@ test('the same week deploys to its own folder again', () => withIndex(async (ind
   const reports = fakeReports({ 'bicep/index.html': { body: 'old', metadata: { weekid: '2026-11-20-bicep' } } });
   assert.equal(await deployIndex(reports, 'bicep', '2026-11-20-bicep', index), 'bicep');
   assert.equal(reports.blobs.get('bicep/index.html').body, '<title>T</title>');
+}));
+
+test('a re-run keeps the folder its week already has, whatever slug the skill picks', () => withIndex(async (index) => {
+  const { deployIndex } = require('../upload-dashboard');
+  const reports = fakeReports({
+    'sophiebot-v2-powered-by-gpt/index.html': { body: 'first run', metadata: { weekid: '2026-11-20-sophiebot' } },
+    'sophiebot-v2-powered-by-gpt/walkthrough.mp4': { body: 'video' },
+    'sophiebot-v2-powered-by-gpt-notes/index.html': { body: 'other', metadata: { weekid: '2026-11-27-other' } },
+  });
+  assert.equal(await deployIndex(reports, 'sophiebot-v2-gpt', '2026-11-20-sophiebot', index), 'sophiebot-v2-powered-by-gpt');
+  assert.equal(reports.blobs.get('sophiebot-v2-powered-by-gpt/index.html').body, '<title>T</title>');
+  assert.equal(reports.blobs.get('sophiebot-v2-powered-by-gpt/index.html').metadata.weekid, '2026-11-20-sophiebot');
+  assert.ok(![...reports.blobs.keys()].some((k) => k.startsWith('sophiebot-v2-gpt/')), 'no second folder');
+  assert.equal(reports.blobs.get('sophiebot-v2-powered-by-gpt-notes/index.html').body, 'other');
 }));
 
 test('an older week never replaces a newer week on the same topic', () => withIndex(async (index) => {

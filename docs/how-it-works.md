@@ -258,10 +258,67 @@ SSW.Tiger portal's sign-in rules, but has no user store.
    first-time user fails at sign-in.
 3. Move the old public dashboards (see below).
 
-The portal origin defaults to `https://app-walrus-portal-<env>.azurewebsites.net`. For a
-custom domain, set `portalOrigin` in the bicepparam, bind the domain to the web app, and
-add the new origin to the IdentityServer client. The azurewebsites.net name then
-redirects to the custom domain.
+The portal origin defaults to `https://app-walrus-portal-<env>.azurewebsites.net`.
+
+### Custom domain (sswwalrus.com)
+
+| Environment | Origin | Other hosts (redirect to the origin) |
+|---|---|---|
+| prod | `https://sswwalrus.com` | `www.sswwalrus.com`, `app-walrus-portal-prod.azurewebsites.net` |
+| staging | `https://staging.sswwalrus.com` | `app-walrus-portal-staging.azurewebsites.net` |
+
+Bicep binds each custom hostname to the web app with a free App Service managed certificate
+(`infra/modules/portal.bicep`, `portalSniBinding.bicep`). There are two lists:
+
+- `portalNewCustomDomains`: hosts to bind for the first time. App Service issues a managed
+  certificate only for a hostname that is already bound, so the deploy binds the host without
+  TLS, issues the certificate (`{host}-app-walrus-portal-{env}`), then turns on TLS.
+- `portalCustomDomains`: hosts whose certificate exists. The deploy adopts the certificate by
+  that name and binds with TLS in one step, so HTTPS stays up during the deploy. After the
+  first deploy of a new host, move it to this list. If a host is in this list but has no
+  binding yet, the certificate step fails.
+
+SysAdmins bound `sswwalrus.com` by hand with the certificate
+`sswwalrus.com-app-walrus-portal-prod`. That is the name Bicep gives, so it goes straight in
+`portalCustomDomains`.
+
+The
+app redirects every host except the origin to the origin (`PORTAL_ALIAS_HOSTS`), so old
+links and sent emails still work and the sign-in cookie has one home. Do the steps in this
+order. If a deploy lists a domain before its DNS records exist, the deploy fails. If the
+origin changes before IdentityServer knows it, sign-in fails.
+
+1. **DNS** (the `sswwalrus.com` Azure DNS zone). `<id>` is the web app's
+   `customDomainVerificationId` (deploy output `portalCustomDomainVerificationId`). The apex
+   needs an A record, because a zone apex cannot hold a CNAME. Its IP is what the
+   azurewebsites.net name resolves to (`dig +short app-walrus-portal-prod.azurewebsites.net`).
+
+   | Name | Type | Value |
+   |---|---|---|
+   | `@` | A | prod web app inbound IP |
+   | `asuid` | TXT | prod `<id>` |
+   | `www` | CNAME | `app-walrus-portal-prod.azurewebsites.net` |
+   | `asuid.www` | TXT | prod `<id>` |
+   | `staging` | CNAME | `app-walrus-portal-staging.azurewebsites.net` |
+   | `asuid.staging` | TXT | staging `<id>` |
+
+2. **IdentityServer.** Add the new redirect URIs to `Clients.SSWWalrusPortalClient` next
+   to the old ones (`{origin}/auth/callback` and `{origin}/auth/signed-out`), and set
+   `Applications.SSWWalrusPortal.AppUrl` to the new origin. Keep the old URIs until the
+   switch is done.
+3. **Bicepparam.** In `infra/<env>.bicepparam`:
+   ```bicep
+   param portalOrigin = 'https://sswwalrus.com'               // staging: 'https://staging.sswwalrus.com'
+   param portalCustomDomains = [ 'sswwalrus.com' ]
+   param portalNewCustomDomains = [ 'www.sswwalrus.com' ]     // staging: [ 'staging.sswwalrus.com' ]
+   ```
+   Deploy. The Container App job takes the new host for its dashboard links from the same
+   value, so new result emails link to the new domain.
+4. **Check** that sign-in works on the new origin and that the old azurewebsites.net link
+   redirects to it.
+
+5. **Move new hosts** from `portalNewCustomDomains` to `portalCustomDomains`. While a host
+   stays in the new list, each deploy turns its TLS off and on again.
 
 ### Moving the old public dashboards
 

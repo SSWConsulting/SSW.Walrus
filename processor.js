@@ -17,6 +17,7 @@ const { DefaultAzureCredential } = require('@azure/identity');
 const { BlobServiceClient } = require('@azure/storage-blob');
 const {
   loadConsolidatedMeta,
+  localSurveySlug,
   buildEmail,
   buildBlockerEmails,
   loadBlockerContacts,
@@ -69,6 +70,9 @@ async function main() {
   }
 
   const surveyName = safeSlug(SURVEY_NAME);
+  // upload-dashboard.js (run by Claude, which inherits this env) stamps the week on its
+  // dashboard folder, so a past week never deploys over a newer week on the same topic.
+  process.env.WALRUS_WEEK_ID = surveyName;
   const fileName = FILE_NAME || path.basename(INBOX_BLOB);
   let resultBlob = process.env.RESULT_BLOB;
   if (!resultBlob) {
@@ -142,6 +146,8 @@ async function main() {
     // the result payload) must follow THAT slug, not the blob name.
     const slugMatch = dashboardUrl && dashboardUrl.match(/\/([^/]+)\/?$/);
     const deployedSlug = (slugMatch && slugMatch[1]) || surveyName;
+    // The local folder keeps the topic slug when the deploy used a dated folder.
+    const localSlug = localSurveySlug(deployedSlug, surveyName);
 
     // 3a. Keep the week for the cross-survey pages: store its export and
     // structured data, then rebuild walrus.db. Best-effort and time-capped — the
@@ -156,9 +162,9 @@ async function main() {
     // Off unless WALRUS_RECAP_ENABLED=true and the ElevenLabs key is loaded.
     let recapIncluded = false;
     if (dashboardUrl && shouldRecordRecap(process.env)) {
-      console.log(`[processor] Recording recap walkthrough (/record-walkthrough ${deployedSlug})...`);
+      console.log(`[processor] Recording recap walkthrough (/record-walkthrough ${localSlug})...`);
       try {
-        await runClaude(`/record-walkthrough ${deployedSlug}`, model, PHASE2_TIMEOUT_MS);
+        await runClaude(`/record-walkthrough ${localSlug}`, model, PHASE2_TIMEOUT_MS);
         recapIncluded = true;
         console.log('[processor] Recap walkthrough complete');
       } catch (err) {
@@ -168,7 +174,7 @@ async function main() {
 
     // 4. Hand the result back to the Logic App, which emails it. The processor
     // composes the body from the digest so the workflow needs no logic.
-    const meta = loadConsolidatedMeta(deployedSlug);
+    const meta = loadConsolidatedMeta(localSlug);
     const email = buildEmail(deployedSlug, dashboardUrl, meta, { recapIncluded });
     const blockerEmails = buildBlockerEmails(dashboardUrl, meta,
       meta.blockers ? loadBlockerContacts(localPath, meta.consolidatedPath) : {});

@@ -84,6 +84,8 @@ test('rerenders each stored week to its dashboard slug', async () => {
   assert.match(page.body.toString(), /AI CLI tools/);
   assert.equal(page.contentType, 'text/html; charset=utf-8');
   assert.equal(page.metadata.title, encodeURIComponent('AI CLI tools – Walrus'));
+  // The week ID claims the folder, so a later deploy of another week goes elsewhere.
+  assert.equal(page.metadata.weekid, '2026-11-27-ctf-ai-cli');
   assert.match(c.reportsContainer.blobs.get('bicep/index.html').body.toString(), /Bicep/);
 });
 

@@ -60,18 +60,22 @@
             },
             "email": {
               "type": "boolean"
+            },
+            "file": {
+              "type": "string"
+            },
+            "alerts": {
+              "type": "boolean"
             }
           },
-          "required": [
-            "date"
-          ]
+          "required": []
         }
       },
       "operationOptions": "EnableSchemaValidation",
       "runtimeConfiguration": {
         "concurrency": {
           "runs": 1,
-          "maximumWaitingRuns": 20
+          "maximumWaitingRuns": 50
         }
       }
     }
@@ -81,6 +85,23 @@
       "type": "Compose",
       "inputs": "@triggerBody()?['date']",
       "runAfter": {}
+    },
+    "Init_failures": {
+      "type": "InitializeVariable",
+      "inputs": {
+        "variables": [
+          {
+            "name": "failures",
+            "type": "array",
+            "value": []
+          }
+        ]
+      },
+      "runAfter": {
+        "Survey_date": [
+          "Succeeded"
+        ]
+      }
     },
     "Accepted": {
       "type": "Response",
@@ -114,7 +135,7 @@
         }
       },
       "runAfter": {
-        "Survey_date": [
+        "Init_failures": [
           "Succeeded"
         ]
       }
@@ -140,7 +161,7 @@
       "type": "Query",
       "inputs": {
         "from": "@body('List_folder')",
-        "where": "@and(not(item()?['IsFolder']), startsWith(item()?['Name'], outputs('Survey_date')), or(endsWith(toLower(item()?['Name']), '.csv'), endsWith(toLower(item()?['Name']), '.xlsx')))"
+        "where": "@and(not(item()?['IsFolder']), if(empty(coalesce(triggerBody()?['file'], '')), and(not(empty(coalesce(outputs('Survey_date'), ''))), startsWith(item()?['Name'], coalesce(outputs('Survey_date'), ''))), equals(replace(item()?['Name'], decodeUriComponent('%C2%A0'), ' '), replace(coalesce(triggerBody()?['file'], ''), decodeUriComponent('%C2%A0'), ' '))), or(endsWith(toLower(item()?['Name']), '.csv'), endsWith(toLower(item()?['Name']), '.xlsx')))"
       },
       "runAfter": {
         "List_folder": [
@@ -566,28 +587,93 @@
                                 }
                               }
                             }
+                          },
+                          "Week_not_stored": {
+                            "type": "If",
+                            "expression": {
+                              "and": [
+                                {
+                                  "equals": [
+                                    "@coalesce(triggerBody()?['alerts'], true)",
+                                    false
+                                  ]
+                                },
+                                {
+                                  "not": {
+                                    "equals": [
+                                      "@coalesce(body('Get_result')?['historyWarning'], '')",
+                                      ""
+                                    ]
+                                  }
+                                }
+                              ]
+                            },
+                            "runAfter": {},
+                            "actions": {
+                              "Record_week_not_stored": {
+                                "type": "AppendToArrayVariable",
+                                "inputs": {
+                                  "name": "failures",
+                                  "value": "@{items('For_each')?['Name']}: the dashboard is live, but its data is not all in: @{body('Get_result')?['historyWarning']}"
+                                },
+                                "runAfter": {}
+                              }
+                            },
+                            "else": {
+                              "actions": {}
+                            }
                           }
                         },
                         "else": {
                           "actions": {
-                            "Send_run_alert": {
-                              "type": "ApiConnection",
-                              "inputs": {
-                                "host": {
-                                  "connection": {
-                                    "name": "@parameters('$connections')['office365']['connectionId']"
+                            "Alerts_on_run": {
+                              "type": "If",
+                              "expression": {
+                                "and": [
+                                  {
+                                    "not": {
+                                      "equals": [
+                                        "@coalesce(triggerBody()?['alerts'], true)",
+                                        false
+                                      ]
+                                    }
                                   }
-                                },
-                                "method": "post",
-                                "path": "/v2/Mail",
-                                "body": {
-                                  "To": "@{join(parameters('alertTo'), ';')}",
-                                  "Subject": "Walrus run failed: @{items('For_each')?['Name']}",
-                                  "Body": "<p>The Walrus run did not produce a report for <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, date @{outputs('Survey_date')}). Tick <i>email</i> to send the report it missed.</p><p>Job status: @{body('Get_execution')?['properties']?['status']}<br>Error: @{coalesce(body('Get_result')?['error'], 'none reported (the dashboard was not deployed)')}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
-                                  "Importance": "High"
+                                ]
+                              },
+                              "runAfter": {},
+                              "actions": {
+                                "Send_run_alert": {
+                                  "type": "ApiConnection",
+                                  "inputs": {
+                                    "host": {
+                                      "connection": {
+                                        "name": "@parameters('$connections')['office365']['connectionId']"
+                                      }
+                                    },
+                                    "method": "post",
+                                    "path": "/v2/Mail",
+                                    "body": {
+                                      "To": "@{join(parameters('alertTo'), ';')}",
+                                      "Subject": "Walrus run failed: @{items('For_each')?['Name']}",
+                                      "Body": "<p>The Walrus run did not produce a report for <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, @{if(empty(coalesce(triggerBody()?['file'], '')), concat('date ', outputs('Survey_date')), concat('file ', coalesce(triggerBody()?['file'], '')))}). Tick <i>email</i> to send the report it missed.</p><p>Job status: @{body('Get_execution')?['properties']?['status']}<br>Error: @{coalesce(body('Get_result')?['error'], 'none reported (the dashboard was not deployed)')}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
+                                      "Importance": "High"
+                                    }
+                                  },
+                                  "runAfter": {}
                                 }
                               },
-                              "runAfter": {}
+                              "else": {
+                                "actions": {
+                                  "Record_Send_run_alert": {
+                                    "type": "AppendToArrayVariable",
+                                    "inputs": {
+                                      "name": "failures",
+                                      "value": "@{items('For_each')?['Name']}: no dashboard (job @{body('Get_execution')?['properties']?['status']}, error: @{coalesce(body('Get_result')?['error'], 'none reported')}, execution @{body('Start_job')?['name']})"
+                                    },
+                                    "runAfter": {}
+                                  }
+                                }
+                              }
                             }
                           }
                         }
@@ -608,22 +694,19 @@
                       ]
                     }
                   },
-                  "Alert_on_failure": {
-                    "type": "ApiConnection",
-                    "inputs": {
-                      "host": {
-                        "connection": {
-                          "name": "@parameters('$connections')['office365']['connectionId']"
+                  "Alerts_on_failure": {
+                    "type": "If",
+                    "expression": {
+                      "and": [
+                        {
+                          "not": {
+                            "equals": [
+                              "@coalesce(triggerBody()?['alerts'], true)",
+                              false
+                            ]
+                          }
                         }
-                      },
-                      "method": "post",
-                      "path": "/v2/Mail",
-                      "body": {
-                        "To": "@{join(parameters('alertTo'), ';')}",
-                        "Subject": "Walrus run failed: @{items('For_each')?['Name']}",
-                        "Body": "<p>The Walrus run failed while processing <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, date @{outputs('Survey_date')}). Tick <i>email</i> to send the report it missed.</p><p>Failed step: @{first(body('Failed_steps'))?['name']}<br>Detail: @{first(body('Failed_steps'))?['error']?['message']}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
-                        "Importance": "High"
-                      }
+                      ]
                     },
                     "runAfter": {
                       "Process_file": [
@@ -634,6 +717,39 @@
                         "Succeeded",
                         "Failed"
                       ]
+                    },
+                    "actions": {
+                      "Alert_on_failure": {
+                        "type": "ApiConnection",
+                        "inputs": {
+                          "host": {
+                            "connection": {
+                              "name": "@parameters('$connections')['office365']['connectionId']"
+                            }
+                          },
+                          "method": "post",
+                          "path": "/v2/Mail",
+                          "body": {
+                            "To": "@{join(parameters('alertTo'), ';')}",
+                            "Subject": "Walrus run failed: @{items('For_each')?['Name']}",
+                            "Body": "<p>The Walrus run failed while processing <b>@{items('For_each')?['Name']}</b>. Fix the cause, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>, @{if(empty(coalesce(triggerBody()?['file'], '')), concat('date ', outputs('Survey_date')), concat('file ', coalesce(triggerBody()?['file'], '')))}). Tick <i>email</i> to send the report it missed.</p><p>Failed step: @{first(body('Failed_steps'))?['name']}<br>Detail: @{first(body('Failed_steps'))?['error']?['message']}<br>Logic App run: @{workflow().run.name}<br><a href=\"https://portal.azure.com/#resource@{workflow().id}\">Open the Logic App</a> (Run history shows each step's inputs and outputs)<br>Job logs: <code>az containerapp job logs show -n @{parameters('jobName')} -g @{parameters('resourceGroup')} --execution @{body('Start_job')?['name']}</code></p>",
+                            "Importance": "High"
+                          }
+                        },
+                        "runAfter": {}
+                      }
+                    },
+                    "else": {
+                      "actions": {
+                        "Record_Alert_on_failure": {
+                          "type": "AppendToArrayVariable",
+                          "inputs": {
+                            "name": "failures",
+                            "value": "@{items('For_each')?['Name']}: step @{first(body('Failed_steps'))?['name']} failed: @{first(body('Failed_steps'))?['error']?['message']}"
+                          },
+                          "runAfter": {}
+                        }
+                      }
                     }
                   }
                 }
@@ -645,24 +761,90 @@
       },
       "else": {
         "actions": {
-          "Send_no_file_notice": {
-            "type": "ApiConnection",
-            "inputs": {
-              "host": {
-                "connection": {
-                  "name": "@parameters('$connections')['office365']['connectionId']"
+          "Alerts_on_no_file": {
+            "type": "If",
+            "expression": {
+              "and": [
+                {
+                  "not": {
+                    "equals": [
+                      "@coalesce(triggerBody()?['alerts'], true)",
+                      false
+                    ]
+                  }
                 }
-              },
-              "method": "post",
-              "path": "/v2/Mail",
-              "body": {
-                "To": "@{join(parameters('alertTo'), ';')}",
-                "Subject": "No survey file found for Friday @{outputs('Survey_date')}",
-                "Body": "<p>Walrus found no .csv or .xlsx starting with <b>@{outputs('Survey_date')}</b> in @{parameters('folderPath')}, so no report was produced. If there was a CTF that Friday, check the export's name starts with the date, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>).</p>",
-                "Importance": "Normal"
+              ]
+            },
+            "runAfter": {},
+            "actions": {
+              "Send_no_file_notice": {
+                "type": "ApiConnection",
+                "inputs": {
+                  "host": {
+                    "connection": {
+                      "name": "@parameters('$connections')['office365']['connectionId']"
+                    }
+                  },
+                  "method": "post",
+                  "path": "/v2/Mail",
+                  "body": {
+                    "To": "@{join(parameters('alertTo'), ';')}",
+                    "Subject": "No survey file found for @{if(empty(coalesce(triggerBody()?['file'], '')), concat('Friday ', outputs('Survey_date')), triggerBody()?['file'])}",
+                    "Body": "<p>Walrus found no .csv or .xlsx @{if(empty(coalesce(triggerBody()?['file'], '')), concat('starting with <b>', outputs('Survey_date'), '</b>'), concat('named <b>', triggerBody()?['file'], '</b>'))} in @{parameters('folderPath')}, so no report was produced. If there was a CTF that Friday, check the export's name starts with the date, then re-run the week (GitHub Actions: <i>Re-run survey weeks</i>).</p>",
+                    "Importance": "Normal"
+                  }
+                },
+                "runAfter": {}
               }
             },
-            "runAfter": {}
+            "else": {
+              "actions": {
+                "Record_Send_no_file_notice": {
+                  "type": "AppendToArrayVariable",
+                  "inputs": {
+                    "name": "failures",
+                    "value": "@{if(empty(coalesce(triggerBody()?['file'], '')), concat('Friday ', outputs('Survey_date')), triggerBody()?['file'])}: no matching .csv or .xlsx in the folder"
+                  },
+                  "runAfter": {}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Report_failures": {
+      "type": "If",
+      "expression": {
+        "and": [
+          {
+            "greater": [
+              "@length(variables('failures'))",
+              0
+            ]
+          }
+        ]
+      },
+      "runAfter": {
+        "Any_surveys": [
+          "Succeeded"
+        ]
+      },
+      "actions": {
+        "Failed_weeks": {
+          "type": "Compose",
+          "inputs": "@variables('failures')",
+          "runAfter": {}
+        },
+        "Stop_with_failures": {
+          "type": "Terminate",
+          "inputs": {
+            "runStatus": "Cancelled"
+          },
+          "runAfter": {
+            "Failed_weeks": [
+              "Succeeded"
+            ]
           }
         }
       }

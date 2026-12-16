@@ -15,7 +15,8 @@
  * back-fill) rebuild one after the other instead of overwriting each other's caches and DB.
  *
  * The job calls rebuildWarehouse() after each weekly run; after the back-fill run it by hand:
- *   node scripts/rebuild-warehouse.js --account <storage account> [--no-enrich] [--work-dir DIR]
+ *   node scripts/rebuild-warehouse.js --account <storage account> [--no-enrich] [--enrich-minutes N] [--work-dir DIR]
+ * --enrich-minutes raises the 6-minute cap on step 2, which is there for the job's time limit.
  *
  * Auth (CLI): az login / DefaultAzureCredential with Blob Data Contributor on the account.
  * Env: DATA_CONTAINER (default `data`), STORAGE_SUFFIX (default core.windows.net).
@@ -148,6 +149,7 @@ async function rebuildWarehouse({
   workDir,
   logger = console,
   enrich = true,
+  enrichMs = TIMEOUTS.enrich,
   signal, // AbortSignal: aborts the lock wait, kills the python child, and skips every upload
   lockWaitMs = LOCK_WAIT_MS,
   // seams for tests
@@ -170,14 +172,14 @@ async function rebuildWarehouse({
   // A folder we made holds every week's names and answers: never leave it behind.
   const work = workDir || fs.mkdtempSync(path.join(tmpRoot, 'walrus-warehouse-'));
   try {
-    return await rebuildLocked({ data, work, logger, enrich, run, repoRoot, python, signal, lock });
+    return await rebuildLocked({ data, work, logger, enrich, enrichMs, run, repoRoot, python, signal, lock });
   } finally {
     await lock.release();
     if (!workDir) fs.rmSync(work, { recursive: true, force: true });
   }
 }
 
-async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python, signal, lock }) {
+async function rebuildLocked({ data, work, logger, enrich, enrichMs, run, repoRoot, python, signal, lock }) {
   const dataDir = path.join(work, 'data');
   const outDb = path.join(work, 'walrus.db');
   fs.rmSync(dataDir, { recursive: true, force: true });
@@ -203,7 +205,7 @@ async function rebuildLocked({ data, work, logger, enrich, run, repoRoot, python
   const before = cacheFiles(dataDir);
 
   const py = (step, script, args) => run(python, [path.join(repoRoot, 'templates', script), ...args],
-    { cwd: repoRoot, timeout: TIMEOUTS[step], signal });
+    { cwd: repoRoot, timeout: step === 'enrich' ? enrichMs : TIMEOUTS[step], signal });
 
   // 2. enrich (another workstream's script; optional)
   const enrichScript = path.join(repoRoot, 'templates', 'enrich-warehouse.py');
@@ -267,7 +269,12 @@ function parseArgs(argv) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.account || args.account === true) {
-    console.error('Usage: node scripts/rebuild-warehouse.js --account <storage account> [--no-enrich] [--work-dir DIR]');
+    console.error('Usage: node scripts/rebuild-warehouse.js --account <storage account> [--no-enrich] [--enrich-minutes N] [--work-dir DIR]');
+    process.exit(2);
+  }
+  const minutes = args['enrich-minutes'] === undefined ? TIMEOUTS.enrich / MINUTE : Number(args['enrich-minutes']);
+  if (args['enrich-minutes'] === true || !(minutes > 0)) {
+    console.error('--enrich-minutes needs a number of minutes');
     process.exit(2);
   }
   const { DefaultAzureCredential } = require('@azure/identity');
@@ -276,6 +283,7 @@ async function main() {
     credential: new DefaultAzureCredential(),
     workDir: typeof args['work-dir'] === 'string' ? args['work-dir'] : undefined,
     enrich: !args['no-enrich'],
+    enrichMs: minutes * MINUTE,
   });
   console.log(JSON.stringify(result));
   process.exit(result.ok ? 0 : 1);

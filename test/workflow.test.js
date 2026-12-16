@@ -47,19 +47,23 @@ test('test_trigger_runs_one_at_a_time', () => {
   assert.equal(weekly.triggers.Weekly.runtimeConfiguration.concurrency.runs, 1);
 });
 
-test('test_week_run_takes_a_date_and_runs_one_at_a_time', () => {
+test('test_week_run_takes_a_date_or_a_file_and_runs_one_at_a_time', () => {
   const trigger = def.triggers.manual;
   assert.equal(trigger.type, 'Request');
   assert.equal(trigger.operationOptions, 'EnableSchemaValidation');
-  assert.deepEqual(trigger.inputs.schema.required, ['date']);
+  // A date, or an exact file name for exports whose name does not start with the date.
+  assert.deepEqual(trigger.inputs.schema.required, []);
+  assert.equal(trigger.inputs.schema.properties.file.type, 'string');
   assert.equal(trigger.inputs.schema.properties.email.type, 'boolean');
+  assert.equal(trigger.inputs.schema.properties.alerts.type, 'boolean');
   // Logic Apps refuses 'pattern' in a Request trigger schema when schema validation is on,
   // so the date format is checked by the caller (rerun-survey-weeks.yml), not here.
   assert.equal(trigger.inputs.schema.properties.date.type, 'string');
   assert.ok(!JSON.stringify(trigger.inputs.schema).includes('"pattern'));
   // Back-filled weeks queue behind each other instead of starting the job in parallel.
   assert.equal(trigger.runtimeConfiguration.concurrency.runs, 1);
-  assert.ok(trigger.runtimeConfiguration.concurrency.maximumWaitingRuns >= 10);
+  // rerun-survey-weeks.yml refuses a batch larger than this.
+  assert.equal(trigger.runtimeConfiguration.concurrency.maximumWaitingRuns, 50);
   assert.equal(findAction(def, 'Survey_date').inputs, "@triggerBody()?['date']");
 });
 
@@ -97,17 +101,78 @@ test('test_survey_date_is_most_recent_friday_in_aest', () => {
 test('test_filter_picks_only_last_fridays_survey', () => {
   // General holds every CTF export since 2019; only the one named for last Friday counts.
   const where = findAction(def, 'Filter_surveys').inputs.where;
-  for (const needle of ['IsFolder', "startsWith(item()?['Name'], outputs('Survey_date'))", 'toLower', "'.csv'", "'.xlsx'"]) {
+  for (const needle of ['IsFolder', "startsWith(item()?['Name'], coalesce(outputs('Survey_date'), ''))", 'toLower', "'.csv'", "'.xlsx'"]) {
     assert.ok(where.includes(needle), `where clause missing ${needle}`);
+  }
+});
+
+test('test_filter_takes_an_exact_file_instead_of_the_date', () => {
+  // A file name picks that one export, so a name with a sort prefix ("zz2024-…") can
+  // run, and a date with two exports runs only the one asked for.
+  const where = findAction(def, 'Filter_surveys').inputs.where;
+  // The Monday run sends no 'file'. Logic Apps may evaluate both sides of if(), so every input that can
+  // be missing goes through coalesce: replace(null, …) would fail the run.
+  const date = "coalesce(outputs('Survey_date'), '')";
+  assert.ok(where.includes(`if(empty(coalesce(triggerBody()?['file'], '')), and(not(empty(${date})), startsWith(item()?['Name'], ${date}))`));
+  assert.ok(!where.includes("replace(triggerBody()"));
+  // SharePoint names often hold a non-breaking space; a typed name has a plain one.
+  const nbsp = "decodeUriComponent('%C2%A0')";
+  assert.ok(where.includes(`equals(replace(item()?['Name'], ${nbsp}, ' '), replace(coalesce(triggerBody()?['file'], ''), ${nbsp}, ' '))`));
+});
+
+test('test_alerts_off_records_failures_and_cancels_the_run', () => {
+  // A back-fill of hundreds of weeks sends no alert emails. Each failure goes in a list,
+  // and the run ends Cancelled with that list, so the run history still shows it. Not Failed: the
+  // Azure Monitor runs-failed alert would email the people alerts:false is meant to leave alone.
+  const init = def.actions.Init_failures;
+  assert.equal(init.type, 'InitializeVariable');
+  assert.deepEqual(init.inputs.variables, [{ name: 'failures', type: 'array', value: [] }]);
+  assert.deepEqual(def.actions.Get_folder.runAfter, { Init_failures: ['Succeeded'] });
+  for (const [wrapper, alert] of [
+    ['Alerts_on_failure', 'Alert_on_failure'], ['Alerts_on_run', 'Send_run_alert'], ['Alerts_on_no_file', 'Send_no_file_notice'],
+  ]) {
+    const gate = findAction(def, wrapper);
+    // A run with no 'alerts' value (the Monday schedule) still alerts.
+    assert.deepEqual(gate.expression, { and: [{ not: { equals: ["@coalesce(triggerBody()?['alerts'], true)", false] } }] }, wrapper);
+    assert.deepEqual(gate.actions[alert].runAfter, {}, alert);
+    const record = gate.else.actions[`Record_${alert}`];
+    assert.equal(record.type, 'AppendToArrayVariable', wrapper);
+    assert.equal(record.inputs.name, 'failures');
+  }
+  const report = def.actions.Report_failures;
+  assert.deepEqual(report.runAfter, { Any_surveys: ['Succeeded'] });
+  assert.ok(JSON.stringify(report.expression).includes("length(variables('failures'))"));
+  assert.equal(report.actions.Failed_weeks.inputs, "@variables('failures')");
+  const stop = report.actions.Stop_with_failures;
+  assert.equal(stop.type, 'Terminate');
+  assert.deepEqual(stop.inputs, { runStatus: 'Cancelled' });
+  assert.deepEqual(stop.runAfter, { Failed_weeks: ['Succeeded'] });
+  // Terminate is not allowed inside a loop, so it must stay at the top level.
+  assert.ok(!findAction(def.actions.Any_surveys, 'Stop_with_failures'));
+});
+
+test('test_alerts_off_records_a_week_that_was_not_stored', () => {
+  // The dashboard can ship while storing the week fails. A back-fill is run for the stored data.
+  const gate = findAction(def, 'Succeeded_with_dashboard').actions.Week_not_stored;
+  assert.deepEqual(gate.runAfter, {});
+  assert.deepEqual(gate.expression.and[0], { equals: ["@coalesce(triggerBody()?['alerts'], true)", false] });
+  assert.ok(JSON.stringify(gate.expression.and[1]).includes('historyWarning'));
+  assert.equal(gate.actions.Record_week_not_stored.inputs.name, 'failures');
+});
+
+test('test_failure_alerts_name_the_file_a_run_was_given', () => {
+  for (const name of ['Send_run_alert', 'Alert_on_failure']) {
+    assert.ok(findAction(def, name).inputs.body.Body.includes("concat('file ', coalesce(triggerBody()?['file'], ''))"), name);
   }
 });
 
 test('test_empty_folder_sends_notice', () => {
   const branch = findAction(def, 'Any_surveys');
   assert.ok(JSON.stringify(branch.expression).includes("length(body('Filter_surveys'))"));
-  const notice = branch.else.actions.Send_no_file_notice;
-  assert.ok(notice.inputs.body.Subject.startsWith('No survey file found for Friday'));
-  assert.ok(notice.inputs.body.Subject.includes("outputs('Survey_date')"));
+  const notice = branch.else.actions.Alerts_on_no_file.actions.Send_no_file_notice;
+  assert.ok(notice.inputs.body.Subject.startsWith('No survey file found for '));
+  assert.ok(notice.inputs.body.Subject.includes("concat('Friday ', outputs('Survey_date'))"));
+  assert.ok(notice.inputs.body.Subject.includes("triggerBody()?['file']"));
 });
 
 test('test_files_processed_sequentially_with_unique_result_blob', () => {
@@ -161,7 +226,7 @@ test('test_done_files_are_skipped', () => {
   assert.ok(JSON.stringify(done.expression).includes("equals(triggerBody()?['email'], true)"));
   assert.deepEqual(done.actions, {});
   assert.ok(done.else.actions.Process_file);
-  assert.ok(done.else.actions.Alert_on_failure);
+  assert.ok(done.else.actions.Alerts_on_failure.actions.Alert_on_failure);
 });
 
 test('test_null_dashboard_url_alerts_and_does_not_mark_done', () => {
@@ -171,7 +236,7 @@ test('test_null_dashboard_url_alerts_and_does_not_mark_done', () => {
   assert.ok(!cond.else.actions.Mark_done);
   const marks = allActions(def).filter(([name]) => name === 'Mark_done');
   assert.equal(marks.length, 1);
-  assert.ok(cond.else.actions.Send_run_alert);
+  assert.ok(cond.else.actions.Alerts_on_run.actions.Send_run_alert);
 });
 
 test('test_mark_done_writes_the_marker_check_done_reads', () => {
@@ -183,7 +248,7 @@ test('test_mark_done_writes_the_marker_check_done_reads', () => {
 });
 
 test('test_missing_result_blob_still_alerts', () => {
-  const alert = findAction(def, 'Alert_on_failure');
+  const alert = findAction(def, 'Alerts_on_failure');
   assert.ok(alert.runAfter.Process_file.includes('Failed'));
   assert.ok(alert.runAfter.Process_file.includes('TimedOut'));
 });
@@ -217,7 +282,7 @@ test('test_start_job_sends_only_name_image_resources_env', () => {
 
 test('test_email_and_done_marker_only_when_asked', () => {
   const ok = findAction(def, 'Succeeded_with_dashboard');
-  assert.deepEqual(Object.keys(ok.actions), ['Email_requested']);
+  assert.deepEqual(Object.keys(ok.actions), ['Email_requested', 'Week_not_stored']);
   const gate = ok.actions.Email_requested;
   assert.deepEqual(gate.expression, { and: [{ equals: ["@equals(triggerBody()?['email'], true)", true] }] });
   for (const name of ['Send_result_email', 'Mark_done', 'Send_mark_done_alert']) {
@@ -267,4 +332,16 @@ test('test_each_blocker_gets_their_own_email_after_the_result', () => {
   // the done marker follows the result email alone, so a failed blocker email
   // never makes a re-run send the all-staff result again
   assert.deepEqual(gate.actions.Mark_done.runAfter, { Send_result_email: ['Succeeded'] });
+});
+
+test('test_rerun_action_batch_limit_matches_the_queue', () => {
+  // A batch larger than the queue gets refused part-way, so the action checks first.
+  const yml = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'rerun-survey-weeks.yml'), 'utf8');
+  const max = Number(/MAX_WEEKS: (\d+)/.exec(yml)[1]);
+  assert.equal(max, def.triggers.manual.runtimeConfiguration.concurrency.maximumWaitingRuns);
+  // Newest first, and both inputs reach the run.
+  assert.ok(yml.includes('sort_by(.date) | reverse'));
+  for (const field of ['file:', 'alerts: $alerts', 'email: $email']) assert.ok(yml.includes(field), field);
+  // A name with no date would be stored as if it was run today.
+  assert.ok(yml.includes('has no real YYYY-MM-DD date in its name'));
 });

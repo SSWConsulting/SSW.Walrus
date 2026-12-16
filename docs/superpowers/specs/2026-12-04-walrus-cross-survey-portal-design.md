@@ -201,7 +201,7 @@ Routes (all GET, signed-in; reserved names are refused by `upload-dashboard.js`,
 
 | Route | Page |
 |---|---|
-| `/` | All surveys: every week in `walrus.db` (enriched, searchable), plus any `reports` folder with no stored data listed plainly as "older dashboard" |
+| `/` | All surveys: every week in `walrus.db` (enriched, searchable) and any `reports` folder with no stored data, in one list, newest first, with a year filter (`?year=2026`) beside it |
 | `/people`, `/people/{name-slug}` | People index; person page |
 | `/compare?group={id}` | Same question across weeks, side by side |
 | `/rules`, `/rules/{rule-slug}` | Rule feedback |

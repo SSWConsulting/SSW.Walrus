@@ -3,25 +3,42 @@ name: Re-run survey weeks
 # Runs the Walrus pipeline for past Chewing the Fat weeks. For each date it calls the
 # logic-walrus-{env}-run Logic App, which takes the export whose name starts with that
 # date from the SharePoint folder, runs the job and deploys the dashboard to the portal.
+# For each file name it takes that exact export instead: use it for a name that does not
+# start with its date (a "zz" sort prefix) or a date with two exports. The name must hold a
+# date: without one the week would be stored under the day it ran. Rename the export first.
 #
 # email off (default): always processes, sends no email and writes no done marker,
 #   so it is safe for back-filling reports or rebuilding a dashboard.
 # email on: the same as the Monday run. It emails the report and skips a week that
 #   already has its done marker (survey-results/processed/{file}.json).
+# alerts off: sends no email for a week that fails. Its Logic App run ends Cancelled, with the
+#   reason in the Failed_weeks step, so check the run history. Use it for a large back-fill.
 #
-# The runs queue and go one at a time. Watch them in the Logic App's run history.
+# Weeks are posted newest first. The runs queue and go one at a time; the Logic App
+# keeps at most 50 waiting, so one dispatch takes at most 50 weeks. The Monday 8am run waits in
+# the same queue, so a batch that could still be running then gets a warning. The warning
+# does not count weeks that are already waiting.
 
 on:
   workflow_dispatch:
     inputs:
       dates:
         description: 'Fridays to run, YYYY-MM-DD, separated by commas or spaces'
-        required: true
+        required: false
+        type: string
+      files:
+        description: 'Exact export file names to run, separated by |'
+        required: false
         type: string
       email:
         description: 'Email the report (as the Monday run does)'
         required: false
         default: false
+        type: boolean
+      alerts:
+        description: 'Email an alert when a week fails'
+        required: false
+        default: true
         type: boolean
 
 permissions:
@@ -46,25 +63,55 @@ jobs:
       - name: Start the week runs
         env:
           DATES: ${{ inputs.dates }}
+          FILES: ${{ inputs.files }}
           EMAIL: ${{ inputs.email }}
+          ALERTS: ${{ inputs.alerts }}
+          MAX_WEEKS: 50   # the run trigger's maximumWaitingRuns (infra/logicapp/workflow.json)
         run: |
           set -euo pipefail
           WORKFLOW="logic-walrus-${WALRUS_ENVIRONMENT}-run"
           BASE="https://management.azure.com/subscriptions/${{ vars.AZURE_SUBSCRIPTION_ID }}/resourceGroups/${AZURE_RESOURCE_GROUP}/providers/Microsoft.Logic/workflows/${WORKFLOW}"
-          dates=$(tr ', ' '\n\n' <<<"$DATES" | sed '/^$/d')
+          dates=$(tr ', ' '\n\n' <<<"${DATES:-}" | sed '/^$/d')
           for d in $dates; do
             if ! [[ "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || ! date -d "$d" >/dev/null 2>&1; then
               echo "::error::'$d' is not a YYYY-MM-DD date"; exit 1
             fi
           done
+          # One JSON body per week, newest first. A file's date is the first YYYY-MM-DD in its
+          # name (the result email subject uses it); a name with no date sorts last.
+          bodies=$(jq -nc --arg dates "$dates" --arg files "${FILES:-}" \
+            --argjson email "$EMAIL" --argjson alerts "$ALERTS" '
+            ([$dates | splits("\n") | select(length > 0) | {date: ., file: ""}]
+             + [$files | splits("[|]") | gsub("^\\s+|\\s+$"; "") | select(length > 0)
+                | {date: ((capture("(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2})") | .d) // ""), file: .}])
+            | sort_by(.date) | reverse
+            | .[] | . + {email: $email, alerts: $alerts}')
+          count=$(grep -c . <<<"$bodies" || true)
+          if [ "$count" -eq 0 ]; then echo "::error::Give at least one date or file"; exit 1; fi
+          if [ "$count" -gt "$MAX_WEEKS" ]; then
+            echo "::error::$count weeks given; the Logic App queues at most $MAX_WEEKS. Split them into batches."; exit 1
+          fi
+          while IFS=$'\t' read -r d name; do
+            if [ -n "$name" ] && { [ "$d" = none ] || ! date -d "$d" >/dev/null 2>&1; }; then
+              echo "::error::'$name' has no real YYYY-MM-DD date in its name. Rename the export with its survey date, then run it."; exit 1
+            fi
+          done <<<"$(jq -r 'select(.file != "") | "\(if .date == "" then "none" else .date end)\t\(.file)"' <<<"$bodies")"
+          # A week takes up to 30 minutes. The Monday report waits behind whatever is still queued.
+          monday=$(TZ=Australia/Sydney date -d 'monday 08:00' +%s); now=$(date +%s)
+          if [ "$monday" -le "$now" ]; then monday=$((monday + 7 * 86400)); fi
+          if [ $((now + count * 1800)) -gt "$monday" ]; then
+            echo "::warning::This batch could still be running on Monday at 8am, and the weekly report would wait behind it."
+          fi
           # The callback URL carries a signature that can start runs: keep it out of the log.
           URL=$(az rest --method post --uri "$BASE/triggers/manual/listCallbackUrl?api-version=2019-05-01" --query value -o tsv)
           echo "::add-mask::$URL"
-          for d in $dates; do
-            body=$(jq -nc --arg date "$d" --argjson email "$EMAIL" '{date: $date, email: $email}')
-            headers=$(curl -sS --fail-with-body -D - -o /dev/null -X POST -H 'Content-Type: application/json' -d "$body" "$URL")
+          while IFS= read -r body; do
+            label=$(jq -r 'if .file != "" then .file else .date end' <<<"$body")
+            if ! headers=$(curl -sS --fail-with-body -D - -o /dev/null -X POST -H 'Content-Type: application/json' -d "$body" "$URL"); then
+              echo "::error::Could not queue '$label' (the queue may be full: wait for runs to finish, then send the rest)"; exit 1
+            fi
             run=$(grep -i '^x-ms-workflow-run-id:' <<<"$headers" | tr -d '\r' | awk '{print $2}')
-            echo "$d -> run $run (email: $EMAIL)"
-            echo "- $d: run \`$run\` (email: $EMAIL)" >> "$GITHUB_STEP_SUMMARY"
-          done
+            echo "$label -> run $run (email: $EMAIL, alerts: $ALERTS)"
+            echo "- $label: run \`$run\` (email: $EMAIL, alerts: $ALERTS)" >> "$GITHUB_STEP_SUMMARY"
+          done <<<"$bodies"
           echo "Run history: https://portal.azure.com/#resource${BASE#https://management.azure.com}/logicApp" >> "$GITHUB_STEP_SUMMARY"

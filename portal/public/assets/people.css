@@ -9,8 +9,24 @@
 .week-headline { color: var(--muted); font-size: 14px; }
 .week-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
 .week-count { color: var(--muted); font-size: 13px; white-space: nowrap; }
-.older-heading { font-size: 18px; margin: 32px 0 4px; }
-.surveys.older a { border-left-color: #d1d5db; box-shadow: none; }
+.survey-browser { display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 32px; align-items: start; }
+.years { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow-y: auto; }
+.years h2 { font-size: 13px; color: var(--muted); margin: 0 0 8px; padding: 0 12px; }
+.years ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.years a { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 8px; color: var(--charcoal); font-size: 14px; text-decoration: none; white-space: nowrap; }
+.years a:hover { background: #f3f4f6; }
+.years a[aria-current="true"] { background: #fef2f2; color: #991b1b; font-weight: 600; }
+.year-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.years a[aria-current="true"] .year-count { color: inherit; }
+.year-heading { font-size: 18px; margin: 32px 0 8px; }
+.search + .year-heading, .search-note + .year-heading { margin-top: 0; }
+@media (max-width: 800px) {
+  .survey-browser { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .years { position: static; max-height: none; overflow-x: auto; padding-bottom: 8px; }
+  .years h2 { display: none; }
+  .years ul { display: flex; gap: 8px; }
+  .years a { background: #fff; border: 1px solid var(--border); }
+}
 
 /* ---- People index ---- */
 .people-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }

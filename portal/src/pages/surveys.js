@@ -1,8 +1,8 @@
 import { listSurveys } from '../storage.js';
 import { auDate, escapeHtml, shell, surveysPage } from '../views.js';
 
-// "/" — every dashboard. With walrus.db: each stored week (topic, date, response count, headline),
-// newest first, then any reports folder with no stored week listed plainly as an older dashboard.
+// "/" — every dashboard in one list, newest first, with a year filter beside it. With walrus.db: each
+// stored week (topic, date, response count, headline) plus any reports folder that has no stored week.
 // Without it: the original plain list from the reports container, unchanged.
 
 // A stored YYYY-MM-DD survey date as DD/MM/YYYY (noon Brisbane, so no time zone can shift the day).
@@ -14,30 +14,51 @@ const matches = (q, ...fields) => !q || fields.some((f) => String(f ?? '').toLow
 
 function weekItem(w) {
   const inner = `<span class="week-main"><span class="title">${escapeHtml(w.topic)}</span>${w.headline ? `<span class="week-headline">${escapeHtml(w.headline)}</span>` : ''}</span>`
-    + `<span class="week-meta"><span class="date">${escapeHtml(surveyDay(w.survey_date))}</span><span class="week-count">${escapeHtml(people(w.response_count))}</span></span>`;
+    + `<span class="week-meta"><span class="date">${escapeHtml(w.published ? `Published ${w.published}` : surveyDay(w.survey_date))}</span>${w.response_count == null ? '' : `<span class="week-count">${escapeHtml(people(w.response_count))}</span>`}</span>`;
   // A week stored before it had a dashboard slug has nothing to open.
   return w.dashboard_slug
     ? `<li><a class="week" href="/${encodeURIComponent(w.dashboard_slug)}/">${inner}</a></li>`
     : `<li><div class="week">${inner}</div></li>`;
 }
 
-const olderItem = (s) => `<li><a href="/${encodeURIComponent(s.slug)}/"><span class="title">${escapeHtml(s.title)}</span><span class="date">${escapeHtml(auDate(s.updated))}</span></a></li>`;
+// A reports folder with no stored week, in the same shape as a week. Its page title is
+// "{topic} - Survey Dashboard (DD/MM/YYYY)", which gives the topic and the survey date. With no date
+// there it shows, and is filed under the year of, the day it was published.
+function folderWeek({ slug, title, updated }) {
+  const [, topic, d, m, y] = /^(.*?)(?: - Survey Dashboard)? \((\d{2})\/(\d{2})\/(\d{4})\)$/.exec(title) || [];
+  const day = y && !Number.isNaN(Date.parse(`${y}-${m}-${d}`)) ? `${y}-${m}-${d}` : '';
+  return { dashboard_slug: slug, topic: (day && topic) || title, survey_date: day, published: day ? '' : auDate(updated) };
+}
 
-export function weeksPage({ weeks, older, q }, user) {
-  const search = `<form class="search" method="get" action="/" role="search"><input type="search" name="q" value="${escapeHtml(q)}" placeholder="Search topics and headlines" aria-label="Search surveys"><button type="submit">Search</button></form>`
-    + (q ? `<p class="muted small search-note">${weeks.length + older.length} matching &ldquo;${escapeHtml(q)}&rdquo; · <a href="/">Show all</a></p>` : '');
-  const weekList = weeks.length
-    ? `<ul class="surveys weeks">${weeks.map(weekItem).join('')}</ul>`
+const yearOf = (w) => (w.published ? w.published.slice(-4) : String(w.survey_date ?? '').slice(0, 4));
+
+// Newest year first, then newest survey first. A report with no survey date goes last in its year.
+const byNewest = (a, b) => yearOf(b).localeCompare(yearOf(a))
+  || String(b.survey_date ?? '').localeCompare(String(a.survey_date ?? ''));
+
+function homeHref(q, year) {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (year) params.set('year', year);
+  return params.size ? `/?${params}` : '/';
+}
+
+// `found` is every survey that matches the search; `years` is every year there is, so a year with no
+// match stays in the filter with a 0.
+export function weeksPage({ found, years, q, year }, user) {
+  const weeks = year ? found.filter((w) => yearOf(w) === year) : found;
+  const search = `<form class="search" method="get" action="/" role="search"><input type="search" name="q" value="${escapeHtml(q)}" placeholder="Search topics and headlines" aria-label="Search surveys">${year ? `<input type="hidden" name="year" value="${year}">` : ''}<button type="submit">Search</button></form>`
+    + (q ? `<p class="muted small search-note">${weeks.length} matching &ldquo;${escapeHtml(q)}&rdquo;${year ? ` in ${year}` : ''} · <a href="/">Show all</a></p>` : '');
+  const yearLink = (value, label, n) => `<li><a href="${escapeHtml(homeHref(q, value))}"${value === year ? ' aria-current="true"' : ''}><span>${label}</span><span class="year-count">${n}</span></a></li>`;
+  const filter = years.length
+    ? `<nav class="years" aria-label="Filter by year"><h2>Year</h2><ul>${yearLink('', 'All years', found.length)}${years.map((y) => yearLink(y, y, found.filter((w) => yearOf(w) === y).length)).join('')}</ul></nav>`
     : '';
-  const olderList = older.length
-    ? `<h2 class="older-heading">Older dashboards</h2><p class="lead">Dashboards from before Walrus kept each week's data.</p><ul class="surveys older">${older.map(olderItem).join('')}</ul>`
-    : '';
-  const empty = !weeks.length && !older.length
-    ? `<ul class="surveys"><li class="empty">${q ? 'No surveys match that search.' : 'No dashboards yet.'}</li></ul>`
-    : '';
+  const list = years.map((y) => [y, weeks.filter((w) => yearOf(w) === y)]).filter(([, items]) => items.length)
+    .map(([y, items]) => `<h2 class="year-heading">${y}</h2><ul class="surveys weeks">${items.map(weekItem).join('')}</ul>`).join('')
+    || `<ul class="surveys"><li class="empty">${q ? 'No surveys match that search.' : 'No dashboards yet.'}</li></ul>`;
   return shell('Chewing the Fat dashboards',
-    `<h1>Chewing the Fat dashboards</h1><p class="lead">Each week's survey digest, newest first.</p>${search}${weekList}${olderList}${empty}`,
-    user, { styles: ['portal-pages', 'people'], active: 'surveys' });
+    `<h1>Chewing the Fat dashboards</h1><p class="lead">Each week's survey digest, newest first.</p><div class="survey-browser">${filter}<div>${search}${list}</div></div>`,
+    user, { styles: ['portal-pages', 'people'], active: 'surveys', wide: true });
 }
 
 export const routes = [{
@@ -59,8 +80,11 @@ export const routes = [{
       return { status: 200, html: surveysPage(folders, user) };
     }
     const stored = new Set(all.map((w) => w.dashboard_slug).filter(Boolean));
-    const weeks = all.filter((w) => matches(needle, w.topic, w.headline, w.idea, w.rule_title));
-    const older = folders.filter((s) => !stored.has(s.slug) && matches(needle, s.title, s.slug));
-    return { status: 200, html: weeksPage({ weeks, older, q }, user) };
+    const surveys = [...all, ...folders.filter((s) => !stored.has(s.slug)).map(folderWeek)].sort(byNewest);
+    const years = [...new Set(surveys.map(yearOf))];
+    const asked = url.searchParams.get('year') || '';
+    const year = years.includes(asked) ? asked : '';
+    const found = surveys.filter((w) => matches(needle, w.topic, w.headline, w.idea, w.rule_title, w.published === undefined ? '' : w.dashboard_slug));
+    return { status: 200, html: weeksPage({ found, years, q, year }, user) };
   },
 }];

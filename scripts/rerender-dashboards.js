@@ -30,7 +30,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const { dashboardTitle, reservedSlugError, CONTENT_TYPES } = require('../upload-dashboard');
+const { dashboardTitle, reservedSlugError, CONTENT_TYPES, WEEK_METADATA } = require('../upload-dashboard');
 
 const ROOT = path.join(__dirname, '..');
 const RECAP_FILES = ['walkthrough.mp4', 'walkthrough-poster.jpg'];
@@ -98,7 +98,7 @@ async function rerenderWeek({ weekId, slug, dataContainer, reportsContainer, ren
   const title = dashboardTitle(outPath);
   await reportsContainer.getBlockBlobClient(`${slug}/index.html`).uploadFile(outPath, {
     blobHTTPHeaders: { blobContentType: CONTENT_TYPES['.html'] },
-    ...(title ? { metadata: { title } } : {}),
+    metadata: { ...(title ? { title } : {}), [WEEK_METADATA]: weekId },
   });
 }
 

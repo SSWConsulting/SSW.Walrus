@@ -460,6 +460,22 @@ Contributor, or `DASHBOARD_STORAGE_KEY`):
 node scripts/rerender-dashboards.js --account sawalrus<env>web [--only <weekId>]
 ```
 
+### Dashboard folders
+
+A folder in `reports` holds one week. `upload-dashboard.js` writes the week ID (`weekid`
+blob metadata) on `{slug}/index.html`, and the re-render writes it too. `processor.js` gives the
+week ID to the upload in `WALRUS_WEEK_ID`. A deploy uses the first of these folders that is
+empty or already holds the same week:
+
+1. `{slug}`, the topic slug
+2. `{slug}-{YYYY-MM-DD}`, with the date from the week ID
+3. the week ID itself
+
+So a past week that runs after a newer week on the same topic never replaces it. A folder
+with no `weekid` (a dashboard from before this rule) counts as another week's. The upload
+claims an empty folder with a conditional write, so two runs never share one. A hand deploy
+with no `WALRUS_WEEK_ID` writes to `{slug}` and keeps the week that is already there.
+
 ### Reserved dashboard slugs
 
 The portal owns `/people`, `/rules`, `/compare`, `/insights`, `/wrapped`, `/api`, `/auth`,

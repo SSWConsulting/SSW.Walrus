@@ -419,6 +419,16 @@ function findAnalysisDir(slug, root = process.cwd()) {
   return null;
 }
 
+// The local surveys/{name}/ folder of this run. It is not always the deployed slug:
+// upload-dashboard.js deploys to {slug}-{date} when {slug}/ holds another week.
+function localSurveySlug(deployedSlug, weekId, root = process.cwd()) {
+  for (const slug of [deployedSlug, weekId]) {
+    if (slug && findAnalysisDir(slug, root)) return slug;
+  }
+  const dir = newestAnalysisDir(root);
+  return dir ? path.basename(path.dirname(path.dirname(dir))) : deployedSlug;
+}
+
 // Fallback when the folder isn't named after the slug: the job's container is
 // fresh each run, so the most recently written consolidated.json is this run's.
 function newestAnalysisDir(root = process.cwd()) {
@@ -480,6 +490,7 @@ async function recordHistory({ persist, rebuild, timeoutMs = HISTORY_TIMEOUT_MS,
 
 module.exports = {
   loadConsolidatedMeta,
+  localSurveySlug,
   buildEmail,
   buildBlockerEmails,
   loadBlockerContacts,

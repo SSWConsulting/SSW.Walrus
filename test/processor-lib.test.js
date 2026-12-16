@@ -338,6 +338,20 @@ test('findAnalysisDir picks the newest dated folder with a consolidated.json', (
   }
 });
 
+test('localSurveySlug finds the local folder when the dashboard went to a dated folder', () => {
+  const { localSurveySlug } = require('../processor-lib');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-'));
+  try {
+    // The deploy used bicep-2024-03-08/ because bicep/ holds a newer week; the files stay in bicep/.
+    fakeWeek(root, 'bicep', '2024-03-08');
+    assert.equal(localSurveySlug('bicep-2024-03-08', '2024-03-08-bicep', root), 'bicep');
+    assert.equal(localSurveySlug('bicep', '2024-03-08-bicep', root), 'bicep');
+    assert.equal(localSurveySlug('x', 'y', path.join(root, 'nothing-here')), 'x');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('recordHistory persists then rebuilds and reports no warning', async () => {
   const { recordHistory } = require('../processor-lib');
   const calls = [];

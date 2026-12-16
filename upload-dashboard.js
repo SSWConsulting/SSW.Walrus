@@ -44,6 +44,33 @@ const RESERVED_SLUGS = Object.freeze([
   'people', 'rules', 'compare', 'insights', 'wrapped', 'api', 'auth', 'assets', 'healthz',
 ]);
 
+// Blob metadata on {slug}/index.html that names the week the dashboard shows. A deploy may
+// write to a folder only when the folder is empty or holds the same week, so a past week that
+// is run again later never replaces a newer week's dashboard on the same topic.
+const WEEK_METADATA = 'weekid';
+
+// The folders a week may use, in order: the topic slug, the slug with the week's date, then
+// the week ID itself (the export's file name, so unique in the SharePoint folder).
+function slugCandidates(prefix, weekId) {
+  if (!weekId) return [prefix];
+  const out = [prefix];
+  const date = /\d{4}-\d{2}-\d{2}/.exec(weekId);
+  if (date && !prefix.endsWith(date[0])) out.push(`${prefix}-${date[0]}`);
+  out.push(weekId.replace(/[^a-z0-9-]/gi, '-').toLowerCase());
+  return [...new Set(out)];
+}
+
+// The first candidate that is free or already this week's. `ownerOf(slug)` resolves the
+// week ID in the folder's metadata, '' for a dashboard with no week ID, or null for none.
+async function chooseSlug(prefix, weekId, ownerOf) {
+  for (const slug of slugCandidates(prefix, weekId)) {
+    if (reservedSlugError(slug)) continue;
+    const owner = await ownerOf(slug);
+    if (owner === null || owner === weekId) return { slug, claim: owner === null };
+  }
+  throw new Error(`Every dashboard folder for ${weekId} (${slugCandidates(prefix, weekId).join(', ')}) holds another week`);
+}
+
 function reservedSlugError(prefix) {
   return RESERVED_SLUGS.includes(prefix)
     ? `Survey slug "${prefix}" is reserved for a Walrus portal page (${RESERVED_SLUGS.join(', ')}) — pick another --survey name`
@@ -145,6 +172,49 @@ function dashboardTitle(file) {
   return title ? encodeURIComponent(title).slice(0, 1024) : '';
 }
 
+const isTaken = (err) => err && (err.statusCode === 409 || err.statusCode === 412);
+
+// The week ID stored on {slug}/index.html: null when there is no dashboard, '' when it has none.
+async function folderOwner(container, slug) {
+  try {
+    const props = await container.getBlobClient(`${slug}/index.html`).getProperties();
+    return (props.metadata && props.metadata[WEEK_METADATA]) || '';
+  } catch (err) {
+    if (err.statusCode === 404) return null;
+    throw err;
+  }
+}
+
+// Upload index.html first, as the claim on the folder, and return the folder used. A free
+// folder is claimed only if it is still empty at upload time, so two runs never share one.
+async function deployIndex(container, prefix, weekId, file) {
+  const title = dashboardTitle(file);
+  const headers = { blobHTTPHeaders: { blobContentType: CONTENT_TYPES['.html'] } };
+  if (!weekId) {
+    // A hand deploy keeps the week the folder already belongs to.
+    const owner = await folderOwner(container, prefix);
+    const metadata = { ...(title ? { title } : {}), ...(owner ? { [WEEK_METADATA]: owner } : {}) };
+    await container.getBlockBlobClient(`${prefix}/index.html`).uploadFile(file, { ...headers, metadata });
+    console.error(`[upload-dashboard] uploaded ${prefix}/index.html`);
+    return prefix;
+  }
+  const metadata = { ...(title ? { title } : {}), [WEEK_METADATA]: weekId };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { slug, claim } = await chooseSlug(prefix, weekId, (s) => folderOwner(container, s));
+    try {
+      await container.getBlockBlobClient(`${slug}/index.html`).uploadFile(file, {
+        ...headers, metadata, ...(claim ? { conditions: { ifNoneMatch: '*' } } : {}),
+      });
+      console.error(`[upload-dashboard] uploaded ${slug}/index.html (week ${weekId})`);
+      return slug;
+    } catch (err) {
+      if (!claim || !isTaken(err)) throw err;
+      console.error(`[upload-dashboard] ${slug}/ was claimed by another run — choosing again`);
+    }
+  }
+  throw new Error(`Could not claim a dashboard folder for ${weekId}`);
+}
+
 async function deployAzure(prefix, dir) {
   const { BlobServiceClient } = require('@azure/storage-blob');
   const { DefaultAzureCredential } = require('@azure/identity');
@@ -171,22 +241,30 @@ async function deployAzure(prefix, dir) {
   if (files.length === 0) {
     throw new Error(`No publishable files found in ${dir}`);
   }
+  const index = files.find((f) => path.relative(dir, f) === 'index.html');
+  if (!index) throw new Error(`No index.html in ${dir}`);
+
+  // WALRUS_WEEK_ID is set by processor.js. Without it (a hand deploy) the folder is the slug.
+  const weekId = process.env.WALRUS_WEEK_ID || '';
+  const slug = await deployIndex(container, prefix, weekId, index);
+  if (slug !== prefix) {
+    console.error(`[upload-dashboard] ${prefix}/ holds another week — deploying ${weekId} to ${slug}/`);
+  }
 
   for (const file of files) {
+    if (file === index) continue;
     const rel = path.relative(dir, file).split(path.sep).join('/');
-    const blobName = `${prefix}/${rel}`;
+    const blobName = `${slug}/${rel}`;
     const contentType = CONTENT_TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    const title = rel === 'index.html' ? dashboardTitle(file) : '';
     await container.getBlockBlobClient(blobName).uploadFile(file, {
       blobHTTPHeaders: { blobContentType: contentType },
-      ...(title ? { metadata: { title } } : {}),
     });
     console.error(`[upload-dashboard] uploaded ${blobName} (${contentType})`);
   }
 
   // The portal serves the SSW logo publicly at /ssw-logo.png for the result email.
   const host = baseUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  const url = `https://${host}/${prefix}/`;
+  const url = `https://${host}/${slug}/`;
 
   // The line processor.js greps for. Must be on its own line, no decoration.
   console.log(`DEPLOYED_URL=${url}`);
@@ -203,7 +281,10 @@ function parseArgs(argv) {
   return args;
 }
 
-module.exports = { RESERVED_SLUGS, reservedSlugError, dashboardTitle, CONTENT_TYPES };
+module.exports = {
+  RESERVED_SLUGS, reservedSlugError, dashboardTitle, CONTENT_TYPES,
+  WEEK_METADATA, slugCandidates, chooseSlug, deployIndex,
+};
 
 if (require.main === module) {
   main().catch((err) => {

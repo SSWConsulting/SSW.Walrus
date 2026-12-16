@@ -79,6 +79,14 @@ gh workflow run rerun-survey-weeks.yml -f dates="2026-11-28 2026-11-21" -f email
 - **dates:** one or more Fridays, `YYYY-MM-DD`. Each date picks the export whose name
   starts with it, as the Monday run does. The runs queue and go one at a time
   (each takes about 15-30 minutes).
+- **files:** exact export names, separated by `|`. Each one runs that file only. Use it for
+  a name that does not start with its date (`zz2024-09-27 - …`, `2025-MM-DD - …`) or for a
+  date with two exports. A non-breaking space in the name matches a plain space.
+- The action posts the weeks **newest first**. The Logic App holds at most **50** waiting
+  runs, so the action refuses a larger batch. Send the next batch when the queue is short.
+- **alerts off:** sends no failure email. A failed week ends its Logic App run as **Failed**,
+  with the file and the reason in the run error. Use it for a large back-fill, then check
+  the run history for failed runs.
 - **email off (default):** always processes the week, deploys its dashboard to the portal,
   sends no email and writes no done marker. Use it to back-fill past weeks or to rebuild
   a dashboard after a template change.
@@ -91,6 +99,10 @@ Common cases:
   run writes no done marker, so the report goes out.
 - **Re-send a report that already went out:** delete
   `survey-results/processed/{file}.json` in the storage account, then re-run with email on.
+- **Back-fill old weeks:** run batches of up to 50 dates with email off and alerts off,
+  newest first. When an older week has the same topic as a newer one, its dashboard goes to
+  `{slug}-{YYYY-MM-DD}`, because a dashboard folder holds one week (see *Dashboard folders*
+  in `how-it-works.md`).
 - **Run the schedule now:** Portal → `logic-walrus-{env}` → **Run trigger** → *Weekly*.
   It always picks the most recent Friday (on a Friday, that day's).
 - **Staging** deploys the schedule **Disabled** (`scheduleEnabled = false`). The run

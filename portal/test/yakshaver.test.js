@@ -84,10 +84,18 @@ test('/yakshaver.js is a public file that holds no key', () => withServer({ ...b
   assert.match(res.body, /setAttribute\('data-yak-recording-surface', 'window'\)/);
 }));
 
-test('the widget records in its own window and sends no context', async () => {
+test('the widget records in its own window and rejoins it after a page load', async () => {
   const js = await readFile(new URL('../public/yakshaver.js', import.meta.url), 'utf8');
   assert.match(js, /data-yak-recording-surface', 'window'/);
-  assert.doesNotMatch(js, /setContextCallbacks|attachContext/);
+  assert.match(js, /setContextCallbacks\(\{\s+start: context,\s+\/\/[^\n]*\n\s+resume: function/);
+  assert.match(js, /attachContext\(context\(\)/);
+});
+
+test('the widget context names the place, never the person', async () => {
+  const js = await readFile(new URL('../public/yakshaver.js', import.meta.url), 'utf8');
+  const body = js.slice(js.indexOf('function context()'), js.indexOf('var embed'));
+  assert.ok(body.length > 100, 'context() found');
+  assert.doesNotMatch(body, /email|\bname\b|me\./i);
 });
 
 test('the portal and the dashboard load the widget only from /auth/me', async () => {

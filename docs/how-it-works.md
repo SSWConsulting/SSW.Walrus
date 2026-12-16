@@ -374,10 +374,13 @@ backlog item. It is the same widget as in SSW TimePro.
   review in that window. Every portal link is a full page load, which ends an inline recording, so
   the window lets a reporter move across pages while they record. Keep the recorder window open
   until you stop.
-- **No context:** YakShaver takes host context (`setContextCallbacks`, `attachContext`) only from
-  the inline recorder, so Walrus sends none. The recording and the reporter's words say where the
-  problem is. The backlog `SSWConsulting/SSW.Walrus` is a public repo, and the recording shows the
-  screen, so tell reporters not to record people's answers.
+- **Context on the work item:** `app`, `page` (portal or dashboard), `path`, `viewport`, and on a
+  dashboard `survey`, `surveyDate` and `chapter` (from the `walrus-survey` / `walrus-date` metas
+  and the URL hash). `start` and `end` send a snapshot. Each page that loads during a recording
+  rejoins it through YakShaver's `resume` callback (SSW.YakShaver #4595) and attaches an "Opened
+  {path}" event. A chapter change attaches an event too. No email, name or answer goes in, because
+  `SSWConsulting/SSW.Walrus` is a public repo. The recording itself shows the screen, so tell
+  reporters not to record people's answers.
 - **Limits:** the browser must allow the popup (it opens from the click, so it normally does).
   Phones get YakShaver's upload fallback, not screen capture.
 

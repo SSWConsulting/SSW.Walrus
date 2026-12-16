@@ -20,6 +20,8 @@
 .years a[aria-current="true"] .year-count { color: inherit; }
 .year-heading { font-size: 18px; margin: 32px 0 8px; }
 .search + .year-heading, .search-note + .year-heading { margin-top: 0; }
+.survey-browser.no-years { grid-template-columns: minmax(0, 1fr); }
+.show-more { display: flex; align-items: center; gap: 12px; margin: 16px 0 0; }
 @media (max-width: 800px) {
   .survey-browser { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .years { position: static; max-height: none; overflow-x: auto; padding-bottom: 8px; }

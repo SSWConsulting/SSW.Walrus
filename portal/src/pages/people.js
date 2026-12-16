@@ -43,27 +43,48 @@ const facts = (p) => [p.office, p.role && p.role !== 'Unknown' ? p.role : null].
 // Blind to case, spaces and punctuation, so "obrien" finds Finn O'Brien.
 const fold = (text) => String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
+// current is 0 only for someone SSW.People lists as past staff (alumni). Unknown (NULL) counts as current.
+const isAlumnus = (p) => p.current === 0;
+
+// The /people link that keeps the search and the alumni choice. Alumni are hidden unless asked for.
+function peopleHref(q, showAlumni) {
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (showAlumni) params.set('alumni', 'show');
+  return params.size ? `/people?${params}` : '/people';
+}
+
 function personCard(p, you = false) {
+  const tag = you ? ' <span class="tag">You</span>' : isAlumnus(p) ? ' <span class="tag">Alumni</span>' : '';
   return `<a class="card person-card${you ? ' you' : ''}" href="${personHref(p.name_slug)}">${avatar(p.display_name, p.photo_url, 48)}`
-    + `<span class="facts"><span class="name">${escapeHtml(p.display_name)}${you ? ' <span class="tag">You</span>' : ''}</span>`
+    + `<span class="facts"><span class="name">${escapeHtml(p.display_name)}${tag}</span>`
     + (facts(p) ? `<span class="muted small">${escapeHtml(facts(p))}</span>` : '')
     + `<span class="muted small">${escapeHtml(plural(p.weeks_answered, 'week answered', 'weeks answered'))}</span></span></a>`;
 }
 
-function indexPage(people, user, q) {
+function indexPage(people, user, q, showAlumni = false) {
   const mine = personKey(user?.email);
   const needle = fold(q);
-  const shown = needle
+  const found = needle
     ? people.filter((p) => [p.display_name, p.office, p.role, p.job_title].some((field) => fold(field).includes(needle)))
     : people;
-  const me = shown.find((p) => p.person_key === mine);
+  // The signed-in person works at SSW now, so their own card shows even when the roster is out of date.
+  const me = found.find((p) => p.person_key === mine);
+  const alumniCount = found.filter((p) => isAlumnus(p) && p !== me).length;
+  const shown = showAlumni ? found : found.filter((p) => !isAlumnus(p) || p === me);
   const cards = (me ? [personCard(me, true)] : []).concat(shown.filter((p) => p !== me).map((p) => personCard(p))).join('');
-  const search = `<form class="search" method="get" action="/people" role="search"><input type="search" name="q" value="${escapeHtml(q)}" placeholder="Search names, offices and roles" aria-label="Search people"><button type="submit">Search</button></form>`
-    + (needle ? `<p class="muted small search-note">${escapeHtml(plural(shown.length, 'person', 'people'))} matching &ldquo;${escapeHtml(q)}&rdquo; · <a href="/people">Show all</a></p>` : '');
+  // An unticked box sends nothing, so the hidden "show" comes first and a ticked box's "hide" overrides it.
+  const alumniBox = people.some(isAlumnus)
+    ? `<input type="hidden" name="alumni" value="show"><label class="search-check"><input type="checkbox" name="alumni" value="hide" data-autosubmit${showAlumni ? '' : ' checked'}> Hide alumni${alumniCount ? ` (${alumniCount})` : ''}</label>`
+    : '';
+  const search = `<form class="search" method="get" action="/people" role="search"><input type="search" name="q" value="${escapeHtml(q)}" placeholder="Search names, offices and roles" aria-label="Search people">${alumniBox}<button type="submit">Search</button></form>`;
+  const note = needle
+    ? `${escapeHtml(plural(shown.length, 'person', 'people'))} matching &ldquo;${escapeHtml(q)}&rdquo; · <a href="${escapeHtml(peopleHref('', showAlumni))}">Show all</a>`
+    : '';
   const empty = needle ? '<p class="muted">Nobody matches that search.</p>' : '<p class="muted">Nobody yet.</p>';
   return shell('People',
-    `<h1>People</h1><p class="lead">Everyone who has answered a Chewing the Fat survey. Open a person to see their answers week by week.</p>`
-    + search + (shown.length ? `<div class="grid people-grid">${cards}</div>` : empty),
+    `<h1>People</h1><p class="lead">Everyone who has answered a Chewing the Fat. Open a person to see their answers week by week.</p>`
+    + search + (note ? `<p class="muted small search-note">${note}</p>` : '') + (shown.length ? `<div class="grid people-grid">${cards}</div>` : empty),
     user, STYLES);
 }
 
@@ -290,7 +311,7 @@ function personPage(db, person, user) {
 }
 
 const notFound = (user) => shell('Person not found',
-  '<section class="message"><h1>Person not found</h1><p>Nobody with that name has answered a Chewing the Fat survey.</p><a class="button" href="/people">All people</a></section>',
+  '<section class="message"><h1>Person not found</h1><p>Nobody with that name has answered a Chewing the Fat.</p><a class="button" href="/people">All people</a></section>',
   user, STYLES);
 
 export const routes = [{
@@ -299,7 +320,7 @@ export const routes = [{
   async handle({ user, db, params, url }) {
     if (!db) return { status: 200, html: noHistoryPage(user) };
     try {
-      return render(db, user, params, (url?.searchParams.get('q') || '').trim().slice(0, 100));
+      return render(db, user, params, (url?.searchParams.get('q') || '').trim().slice(0, 100), url?.searchParams.getAll('alumni').at(-1) === 'show');
     } catch (err) {
       // A walrus.db that opens but cannot be read is treated like a missing one.
       console.warn(`walrus.db unreadable on /people: ${err.message}`);
@@ -309,11 +330,13 @@ export const routes = [{
 }];
 
 // The page for /people or /people/{nameSlug}; throws when walrus.db cannot be read.
-function render(db, user, params, q = '') {
+function render(db, user, params, q = '', showAlumni = false) {
   if (params.nameSlug === undefined) {
-    const people = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, weeks_answered
+    // A walrus.db built before the roster kept `current` has no such column: then nobody is an alumnus.
+    const current = db.prepare('PRAGMA table_info(people)').all().some((c) => c.name === 'current') ? 'current' : 'NULL AS current';
+    const people = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, weeks_answered, ${current}
       FROM people ORDER BY display_name COLLATE NOCASE, name_slug`).all();
-    return { status: 200, html: indexPage(people, user, q) };
+    return { status: 200, html: indexPage(people, user, q, showAlumni) };
   }
   const person = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, ssw_people_slug, weeks_answered
     FROM people WHERE name_slug = ?`).get(params.nameSlug);

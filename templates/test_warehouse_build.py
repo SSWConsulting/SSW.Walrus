@@ -111,6 +111,10 @@ def test_builds_all_tables_from_fixture_weeks():
     finn = db.execute("SELECT name_slug, office, weeks_answered FROM people WHERE display_name=?",
                       ("Finn O'Brien",)).fetchone()
     assert finn == ("finn-obrien", None, 2), finn
+    # current staff from the roster; past staff 0; nobody matched to SSW.People is unknown (NULL)
+    current = dict(db.execute("SELECT ssw_people_slug, current FROM people WHERE ssw_people_slug IS NOT NULL"))
+    assert current["ava-nguyen"] == 1 and current["dan-wright"] == 0, current
+    assert db.execute("SELECT current FROM people WHERE display_name=?", ("Finn O'Brien",)).fetchone() == (None,)
     # quotes from every source, keyed to a person and a qid
     srcs = {r[0]: r[1] for r in db.execute("SELECT source, COUNT(*) FROM quotes GROUP BY source")}
     assert srcs == {"theme": 1, "standout": 1, "notable": 1, "story": 1}, srcs

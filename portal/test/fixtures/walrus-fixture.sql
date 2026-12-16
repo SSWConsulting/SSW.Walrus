@@ -24,12 +24,12 @@ INSERT INTO questions VALUES
  ('2026-11-27-ctf-ai-cli-tools', 'qt1', 3, 'free-text', 'topic', 'Any comments on AI CLIs?', 'Comments', '[]', NULL, '[]');
 
 INSERT INTO people VALUES
- ('pk_ava',  'Ava Nguyen',   'ava-nguyen',   'https://raw.githubusercontent.com/SSWConsulting/SSW.People.Profiles/main/Ava-Nguyen/Images/Ava-Nguyen-Profile.jpg', 'Sydney', 'Developers', 'Senior Software Engineer', 'ava-nguyen', 3),
- ('pk_ben',  'Ben Carter',   'ben-carter',   NULL, 'Brisbane', 'Developers', 'Software Engineer', 'ben-carter', 3),
- ('pk_chloe','Chloe Patel',  'chloe-patel',  NULL, 'Melbourne', 'Designers', 'UX Designer', 'chloe-patel', 3),
- ('pk_dan',  'Dan Wright',   'dan-wright',   NULL, 'Sydney', 'Unknown', 'Solution Architect', 'dan-wright', 3),
- ('pk_eve',  'Eve Moreau',   'eve-moreau',   NULL, NULL, NULL, NULL, NULL, 3),
- ('pk_finn', 'Finn O''Brien','finn-obrien',  NULL, NULL, NULL, NULL, NULL, 2);
+ ('pk_ava',  'Ava Nguyen',   'ava-nguyen',   'https://raw.githubusercontent.com/SSWConsulting/SSW.People.Profiles/main/Ava-Nguyen/Images/Ava-Nguyen-Profile.jpg', 'Sydney', 'Developers', 'Senior Software Engineer', 'ava-nguyen', 3, 1),
+ ('pk_ben',  'Ben Carter',   'ben-carter',   NULL, 'Brisbane', 'Developers', 'Software Engineer', 'ben-carter', 3, 1),
+ ('pk_chloe','Chloe Patel',  'chloe-patel',  NULL, 'Melbourne', 'Designers', 'UX Designer', 'chloe-patel', 3, 1),
+ ('pk_dan',  'Dan Wright',   'dan-wright',   NULL, 'Sydney', 'Unknown', 'Solution Architect', 'dan-wright', 3, 0),
+ ('pk_eve',  'Eve Moreau',   'eve-moreau',   NULL, NULL, NULL, NULL, NULL, 3, NULL),
+ ('pk_finn', 'Finn O''Brien','finn-obrien',  NULL, NULL, NULL, NULL, NULL, 2, NULL);
 
 INSERT INTO answers VALUES
  ('2026-05-02-ctf-ai-cli-tools', 'q1', 'pk_ava', 5, NULL, NULL),

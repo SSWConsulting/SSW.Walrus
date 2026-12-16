@@ -39,3 +39,4 @@ blockquote.quote { margin: 0; padding: 8px 14px; border-left: 3px solid #d1d5db;
 .search input { flex: 1; font: inherit; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .search button { font: inherit; padding: 8px 16px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; cursor: pointer; }
 @media (max-width: 640px) { main { margin: 24px auto; padding: 0 16px; } .bar { grid-template-columns: 1fr 48px; } .bar .bar-label { grid-column: 1 / -1; } }
+.search-check { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 14px; cursor: pointer; }

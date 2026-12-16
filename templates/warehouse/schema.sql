@@ -24,9 +24,10 @@ CREATE TABLE questions (week_id TEXT NOT NULL, qid TEXT NOT NULL, number INTEGER
 
 -- person_key = sha256(lower(trim(email))) hex, or 'name:' + normalised name when an export has
 -- no email. Never an email address. office/role/job_title come from the SSW.People roster.
+-- current: 1 = on SSW staff now, 0 = past staff, NULL = not matched to SSW.People (unknown).
 CREATE TABLE people (person_key TEXT PRIMARY KEY, display_name TEXT NOT NULL,
   name_slug TEXT NOT NULL UNIQUE, photo_url TEXT, office TEXT, role TEXT, job_title TEXT,
-  ssw_people_slug TEXT, weeks_answered INTEGER NOT NULL DEFAULT 0);
+  ssw_people_slug TEXT, weeks_answered INTEGER NOT NULL DEFAULT 0, current INTEGER);
 
 -- One row per answered cell. rating -> value_num; single/multi-select -> options_json (a JSON
 -- list, N. prefix stripped); free text -> value_text.

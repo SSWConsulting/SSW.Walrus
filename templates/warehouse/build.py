@@ -398,9 +398,11 @@ def _insert_people(db, weeks, alias, roster_doc):
             slug, n = f"{base}-{_key_hex(final)[:n]}", n + 2
         used.add(slug)
         r = roster.get(final) or next((roster[a] for a in sorted(cur["aliases"]) if a in roster), None) or {}
-        db.execute("INSERT INTO people VALUES (?,?,?,?,?,?,?,?,?)", (
+        current = r.get("current")
+        db.execute("INSERT INTO people VALUES (?,?,?,?,?,?,?,?,?,?)", (
             final, cur["name"], slug, cur["photo"], r.get("office") or None, r.get("role") or None,
-            r.get("jobTitle") or None, r.get("sswPeopleSlug") or None, len(cur["weeks"])))
+            r.get("jobTitle") or None, r.get("sswPeopleSlug") or None, len(cur["weeks"]),
+            None if current is None else int(bool(current))))
 
 
 def _comparable(questions):

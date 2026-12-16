@@ -19,8 +19,12 @@ export function createData(config) {
 
 function metadataText(value) {
   if (!value) return '';
-  try { return decodeURIComponent(value); } catch { return ''; }
+  try { return unescapeHtml(decodeURIComponent(value)); } catch { return ''; }
 }
+
+// The title is copied from the dashboard's HTML, so "Q&A" is stored as "Q&amp;A".
+const unescapeHtml = (text) => text.replace(/&(amp|lt|gt|quot|#39|#x27);/g,
+  (_, name) => ({ amp: '&', lt: '<', gt: '>', quot: '"' }[name] ?? "'"));
 
 // One survey per top-level folder that holds an index.html. upload-dashboard.js stores
 // the dashboard's <title> as URI-encoded blob metadata so the list needs no blob reads.

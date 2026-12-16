@@ -87,11 +87,22 @@ test('a report with no stored week takes the survey date in its title, else goes
     'bicep': { title: 'Bicep - Survey Dashboard (04/09/2026)', date: '2026-12-08T00:00:00Z' },
     'no-date-here': { title: 'No date here', date: '2026-12-08T00:00:00Z' },
     'typo': { title: 'Typo - Survey Dashboard (99/99/2026)', date: '2026-12-08T00:00:00Z' }, // not a date: must not break the page
+    'rolls-over': { title: 'Q&amp;A - Survey Dashboard (30/02/2026)', date: '2026-12-08T00:00:00Z' },
   });
   const { html } = await get(surveyRoutes, '/', { reports });
   assert.match(html, /<span class="title">Bicep<\/span>[\s\S]{0,80}04\/09\/2026/);
   const order = ['AI CLI tools (again)', '/bicep/', '/dotnet-aspire/', '/ai-cli-tools-may/', '/no-date-here/'].map((t) => html.indexOf(t));
   assert.ok(order.every((i, k) => i > 0 && (k === 0 || i > order[k - 1])), `newest first, undated last: ${order}`);
+  assert.match(html, /Q&amp;A - Survey Dashboard \(30\/02\/2026\)/);
+  assert.doesNotMatch(html, /02\/03\/2026|&amp;amp;/);
+});
+
+test('a stored week with an impossible date does not take the list down', async () => {
+  const db = fixtureDb();
+  db.exec("UPDATE weeks SET survey_date = '2024-27-09' WHERE dashboard_slug = 'dotnet-aspire'");
+  const { status, html } = await get(surveyRoutes, '/', { db });
+  assert.equal(status, 200);
+  assert.match(html, /href="\/dotnet-aspire\/"/);
 });
 
 test('the year filter lists each year with its count, newest first', async () => {

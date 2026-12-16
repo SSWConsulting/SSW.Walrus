@@ -133,7 +133,7 @@ test('test_alerts_off_records_failures_and_cancels_the_run', () => {
   ]) {
     const gate = findAction(def, wrapper);
     // A run with no 'alerts' value (the Monday schedule) still alerts.
-    assert.deepEqual(gate.expression, { and: [{ not: { equals: ["@triggerBody()?['alerts']", false] } }] }, wrapper);
+    assert.deepEqual(gate.expression, { and: [{ not: { equals: ["@coalesce(triggerBody()?['alerts'], true)", false] } }] }, wrapper);
     assert.deepEqual(gate.actions[alert].runAfter, {}, alert);
     const record = gate.else.actions[`Record_${alert}`];
     assert.equal(record.type, 'AppendToArrayVariable', wrapper);
@@ -155,7 +155,7 @@ test('test_alerts_off_records_a_week_that_was_not_stored', () => {
   // The dashboard can ship while storing the week fails. A back-fill is run for the stored data.
   const gate = findAction(def, 'Succeeded_with_dashboard').actions.Week_not_stored;
   assert.deepEqual(gate.runAfter, {});
-  assert.deepEqual(gate.expression.and[0], { equals: ["@triggerBody()?['alerts']", false] });
+  assert.deepEqual(gate.expression.and[0], { equals: ["@coalesce(triggerBody()?['alerts'], true)", false] });
   assert.ok(JSON.stringify(gate.expression.and[1]).includes('historyWarning'));
   assert.equal(gate.actions.Record_week_not_stored.inputs.name, 'failures');
 });
@@ -343,5 +343,5 @@ test('test_rerun_action_batch_limit_matches_the_queue', () => {
   assert.ok(yml.includes('sort_by(.date) | reverse'));
   for (const field of ['file:', 'alerts: $alerts', 'email: $email']) assert.ok(yml.includes(field), field);
   // A name with no date would be stored as if it was run today.
-  assert.ok(yml.includes('has no YYYY-MM-DD date in its name'));
+  assert.ok(yml.includes('has no real YYYY-MM-DD date in its name'));
 });

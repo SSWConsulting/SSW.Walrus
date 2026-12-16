@@ -5,8 +5,13 @@ import { auDate, escapeHtml, shell, surveysPage } from '../views.js';
 // stored week (topic, date, response count, headline) plus any reports folder that has no stored week.
 // Without it: the original plain list from the reports container, unchanged.
 
+// A real day as YYYY-MM-DD: not 2024-27-09, and not 2025-02-30, which Date would roll into March.
+const isDay = (iso) => /^\d{4}-\d{2}-\d{2}$/.test(iso || '')
+  && !Number.isNaN(Date.parse(iso)) && new Date(iso).toISOString().startsWith(iso);
+
 // A stored YYYY-MM-DD survey date as DD/MM/YYYY (noon Brisbane, so no time zone can shift the day).
-const surveyDay = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso || '') ? auDate(new Date(`${iso}T12:00:00+10:00`)) : '');
+// A date that is not a real day shows nothing: one bad week must not take the list down.
+const surveyDay = (iso) => (isDay(iso) ? auDate(new Date(`${iso}T12:00:00+10:00`)) : '');
 
 const people = (n) => `${n} ${n === 1 ? 'person' : 'people'} answered`;
 
@@ -26,7 +31,7 @@ function weekItem(w) {
 // there it shows, and is filed under the year of, the day it was published.
 function folderWeek({ slug, title, updated }) {
   const [, topic, d, m, y] = /^(.*?)(?: - Survey Dashboard)? \((\d{2})\/(\d{2})\/(\d{4})\)$/.exec(title) || [];
-  const day = y && !Number.isNaN(Date.parse(`${y}-${m}-${d}`)) ? `${y}-${m}-${d}` : '';
+  const day = isDay(`${y}-${m}-${d}`) ? `${y}-${m}-${d}` : '';
   return { dashboard_slug: slug, topic: (day && topic) || title, survey_date: day, published: day ? '' : auDate(updated) };
 }
 

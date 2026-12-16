@@ -88,7 +88,8 @@ gh workflow run rerun-survey-weeks.yml -f dates="2026-11-28 2026-11-21" -f email
 - The action posts the weeks **newest first**. The Logic App holds at most **50** waiting
   runs, so the action refuses a larger batch. Send the next batch when the queue is short.
 - **Keep Monday 8am clear.** The weekly run waits in the same queue, behind every week still in
-  it. The action warns when a batch could still be running then.
+  it. The action warns when a batch could still be running then, but it does not count the weeks
+  that are already waiting.
 - **alerts off:** sends no email for a week that fails. Its Logic App run ends **Cancelled**,
   with the file and the reason in the *Failed_weeks* step. That includes a week whose dashboard
   went live but whose data was not stored. Use it for a large back-fill, then check the run

@@ -45,7 +45,7 @@ At 15–30 minutes a week, one run at a time, about 390 weeks take **100–200 h
 
 ## Fixes already made (before the first run)
 
-These are in the working tree with tests (`npm test`: 124 pass). They must be deployed first.
+These are in the working tree with tests (`npm test`). They must be deployed first.
 
 - [x] **A past week never replaces a newer dashboard.** The skill picks the slug from the topic,
   with no date. Before this fix, a 2024 week on a topic that 2026 repeated would have deployed over
@@ -81,6 +81,8 @@ deploys to `{slug}-{date}`, and the older dashboard keeps the plain URL.
   no stored week gets it when its week is run again.)
 - [ ] Run one date that has no export, with alerts off. Check that its run ends **Cancelled** and that
   the Azure Monitor alert sends no email.
+- [ ] Run one stored week with email off and alerts on. Check that its run ends **Succeeded**. Then
+  watch the first Monday run: it is the only one that sends no `alerts` value.
 
 ### 2. Make the manifest
 

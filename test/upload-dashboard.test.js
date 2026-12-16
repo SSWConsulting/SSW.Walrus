@@ -226,3 +226,11 @@ test('a hand deploy with no date in its title stops instead of guessing', () => 
   }
   assert.equal(await deployIndex(fakeReports(), 'bicep', '', index), 'bicep');
 }));
+
+test('a hand deploy does not write over a folder that was claimed after it looked', () => withIndex(async (index) => {
+  const { deployIndex } = require('../upload-dashboard');
+  const reports = fakeReports({ 'bicep/index.html': { body: 'other', metadata: { weekid: 'other-week' } } });
+  reports.getBlobClient = () => ({ async getProperties() { throw Object.assign(new Error('BlobNotFound'), { statusCode: 404 }); } });
+  await assert.rejects(deployIndex(reports, 'bicep', '', index), { statusCode: 409 });
+  assert.equal(reports.blobs.get('bicep/index.html').body, 'other');
+}));

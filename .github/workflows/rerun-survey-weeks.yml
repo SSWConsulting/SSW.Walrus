@@ -16,7 +16,8 @@ name: Re-run survey weeks
 #
 # Weeks are posted newest first. The runs queue and go one at a time; the Logic App
 # keeps at most 50 waiting, so one dispatch takes at most 50 weeks. The Monday 8am run waits in
-# the same queue, so a batch that could still be running then gets a warning.
+# the same queue, so a batch that could still be running then gets a warning. The warning
+# does not count weeks that are already waiting.
 
 on:
   workflow_dispatch:
@@ -90,9 +91,11 @@ jobs:
           if [ "$count" -gt "$MAX_WEEKS" ]; then
             echo "::error::$count weeks given; the Logic App queues at most $MAX_WEEKS. Split them into batches."; exit 1
           fi
-          while IFS= read -r name; do
-            if [ -n "$name" ]; then echo "::error::'$name' has no YYYY-MM-DD date in its name. Rename the export with its survey date, then run it."; exit 1; fi
-          done <<<"$(jq -r 'select(.date == "") | .file' <<<"$bodies")"
+          while IFS=$'\t' read -r d name; do
+            if [ -n "$name" ] && { [ "$d" = none ] || ! date -d "$d" >/dev/null 2>&1; }; then
+              echo "::error::'$name' has no real YYYY-MM-DD date in its name. Rename the export with its survey date, then run it."; exit 1
+            fi
+          done <<<"$(jq -r 'select(.file != "") | "\(if .date == "" then "none" else .date end)\t\(.file)"' <<<"$bodies")"
           # A week takes up to 30 minutes. The Monday report waits behind whatever is still queued.
           monday=$(TZ=Australia/Sydney date -d 'monday 08:00' +%s); now=$(date +%s)
           if [ "$monday" -le "$now" ]; then monday=$((monday + 7 * 86400)); fi

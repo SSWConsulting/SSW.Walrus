@@ -23,3 +23,7 @@ param blockersEmailCc = [ 'SSWBenchMasters@ssw.com.au' ]
 // YakShaver Anywhere "Report a bug" widget (docs/how-it-works.md). Public key, from the YakShaver
 // portal's widget for this repo. Empty = widget off.
 param portalYakShaverEmbedKey = 'yak_pub_dee2c4a259620bb033b43e46948daea4'
+// Custom domain (docs/how-it-works.md). sswwalrus.com already has its managed certificate.
+// www.sswwalrus.com joins portalNewCustomDomains once its www CNAME and asuid.www TXT exist.
+param portalOrigin = 'https://sswwalrus.com'
+param portalCustomDomains = [ 'sswwalrus.com' ]

@@ -239,9 +239,75 @@ test('office lens filters a question\'s distribution by office', async () => {
   assert.match(cols[0], /2 answered/);
   // Eve (Gemini CLI) and Finn (Claude Code) have no office.
   assert.deepEqual(valuesIn(cols[3]), ['50%', '0%', '50%', '0%']);
-  // The picker keeps the chosen question and lens selected.
-  assert.match(lens, new RegExp(`value="${W3}\\|q2" selected`));
+  // The picker keeps the chosen survey, question and lens selected.
+  assert.match(lens, /name="survey"[^>]*value="27\/11\/2026 · AI CLI tools \(again\)"/);
+  assert.match(lens, new RegExp(`name="from" value="${W3}"`));
+  assert.match(lens, /value="q2" selected>Q2 /);
   assert.match(lens, /value="office" selected/);
+});
+
+test('lens picker lists only the chosen survey\'s questions, and every survey once in the datalist', async () => {
+  const lens = section((await get(`/insights?qid=q2&week=${W3}&by=office`)).html, 'lenses');
+  const select = lens.slice(lens.indexOf('name="qid"'), lens.indexOf('</select>', lens.indexOf('name="qid"')));
+  // Free-text questions are not structured, so W3 offers Q1 and Q2 only.
+  assert.deepEqual([...select.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]), ['q1', 'q2']);
+  const list = lens.slice(lens.indexOf('<datalist'), lens.indexOf('</datalist>'));
+  assert.deepEqual([...list.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]),
+    ['27/11/2026 · AI CLI tools (again)', '14/08/2026 · .NET Aspire', '02/05/2026 · AI CLI tools']);
+  assert.doesNotMatch(lens, /optgroup/);
+});
+
+test('lens survey search finds a week by topic words or date, newest first', async () => {
+  const pick = async (qs) => section((await get(`/insights?${qs}&by=office`)).html, 'lenses');
+  // A datalist pick (the exact label) opens that week at its first topic choice question.
+  let lens = await pick(`survey=${encodeURIComponent('02/05/2026 · AI CLI tools')}`);
+  assert.match(lens, new RegExp(`name="from" value="${W1}"`));
+  assert.match(lens, /value="q2" selected/);
+  // Typed words match in any order and case; the newest matching week wins.
+  lens = await pick('survey=cli+ai');
+  assert.match(lens, new RegExp(`name="from" value="${W3}"`));
+  lens = await pick('survey=aspire');
+  assert.match(lens, /Aspire use/);
+  lens = await pick('survey=02%2F05');
+  assert.match(lens, new RegExp(`name="from" value="${W1}"`));
+  // No match: say so and echo the text, escaped.
+  lens = await pick('survey=%3Cb%3Ekubernetes');
+  assert.match(lens, /No survey matches “&lt;b&gt;kubernetes”/);
+  assert.doesNotMatch(lens, /<b>kubernetes/);
+  assert.equal(columns(lens).length, 0);
+});
+
+test('lens keeps the question while the survey stays, and resets it when the survey changes', async () => {
+  const label = encodeURIComponent('27/11/2026 · AI CLI tools (again)');
+  // Same survey (from = its week): the picked question stays.
+  let lens = section((await get(`/insights?survey=${label}&from=${W3}&qid=q1&by=office`)).html, 'lenses');
+  assert.match(lens, /value="q1" selected/);
+  // A new survey with the old q1 still in the form: open the new survey at its default question.
+  lens = section((await get(`/insights?survey=aspire&from=${W3}&qid=q1&by=office`)).html, 'lenses');
+  assert.match(lens, new RegExp(`name="from" value="${W2}"`));
+  assert.match(lens, /value="q2" selected/);
+});
+
+test('lens keeps the survey when the survey box is cleared', async () => {
+  const lens = section((await get(`/insights?survey=&from=${W1}&qid=q1&by=office`)).html, 'lenses');
+  assert.match(lens, new RegExp(`name="from" value="${W1}"`));
+  assert.match(lens, /value="q1" selected/);
+  assert.equal(columns(lens).length > 0, true);
+});
+
+test('two surveys with the same date and topic get different labels, and each can be picked', async () => {
+  const db = fixtureDb();
+  db.exec(`INSERT INTO weeks SELECT '2026-11-27-ctf-ai-cli-tools-b', survey_date, 'ai-cli-tools-b', topic, idea, rule_url, rule_title, response_count, grade, verdict, headline FROM weeks WHERE week_id = '${W3}';
+    INSERT INTO questions SELECT '2026-11-27-ctf-ai-cli-tools-b', qid, number, type, about, text, summary, options_json, rule_url, na_options_json FROM questions WHERE week_id = '${W3}';`);
+  const lens = section((await get('/insights?by=office', db)).html, 'lenses');
+  const list = lens.slice(lens.indexOf('<datalist'), lens.indexOf('</datalist>'));
+  const labels = [...list.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(labels).size, labels.length);
+  const second = labels.find((l) => l.endsWith(' (2)'));
+  assert.ok(second);
+  const picked = section((await get(`/insights?survey=${encodeURIComponent(second)}&by=office`, db)).html, 'lenses');
+  // Same date: the higher week_id sorts first, so W3 is the one labelled " (2)".
+  assert.match(picked, new RegExp(`name="from" value="${W3}"`));
 });
 
 test('role lens groups Unknown last', async () => {
@@ -264,7 +330,12 @@ test('lens shows a rating question as a mean and a distribution per group', asyn
 
 test('lens defaults to the latest week and ignores a question it cannot find', async () => {
   const { html } = await get('/insights');
-  assert.match(section(html, 'lenses'), new RegExp(`value="${W3}\\|q2" selected`));
+  assert.match(section(html, 'lenses'), new RegExp(`name="from" value="${W3}"`));
+  assert.match(section(html, 'lenses'), /value="q2" selected/);
+  // Older links that name the question as ?q=week|qid still work.
+  const old = await get(`/insights?q=${W1}%7Cq1&by=office`);
+  assert.match(section(old.html, 'lenses'), new RegExp(`name="from" value="${W1}"`));
+  assert.match(section(old.html, 'lenses'), /value="q1" selected/);
   const bad = await get('/insights?qid=q9&week=nope&by=%3Cx%3E');
   assert.equal(bad.status, 200);
   assert.doesNotMatch(bad.html, /<x>/);

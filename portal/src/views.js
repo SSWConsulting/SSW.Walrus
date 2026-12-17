@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 // The same walrus mark as the dashboards (templates/assets/walrus-logo.svg). Inline, so the CSS can animate it.
@@ -11,6 +12,18 @@ export const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c)
 export const auDate = (date) => new Intl.DateTimeFormat('en-AU', {
   day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Australia/Brisbane',
 }).format(date);
+
+// A file under portal/public with ?v=<content hash>. The server sends these files with max-age=3600,
+// so a new deploy must give a changed file a new URL, or browsers keep the old copy for an hour.
+const versions = new Map();
+export function versioned(path) {
+  if (!versions.has(path)) {
+    let v = '';
+    try { v = `?v=${createHash('sha256').update(readFileSync(new URL(`../public${path}`, import.meta.url))).digest('hex').slice(0, 10)}`; } catch { /* a missing file is served as before */ }
+    versions.set(path, `${path}${v}`);
+  }
+  return versions.get(path);
+}
 
 const NAV = [['/', 'CTFs', 'surveys'], ['/people', 'People', 'people'], ['/compare', 'Compare', 'compare'], ['/rules', 'Rules', 'rules'], ['/insights', 'Insights', 'insights']];
 
@@ -30,13 +43,13 @@ export function shell(title, body, user, { styles = [], active = '', wide = fals
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Walrus - ${escapeHtml(title)}</title>
 <link rel="icon" type="image/svg+xml" href="/walrus-logo.svg">
-<link rel="stylesheet" href="/portal.css">
-${styles.map((name) => `<link rel="stylesheet" href="/assets/${escapeHtml(name)}.css">`).join('\n')}
+<link rel="stylesheet" href="${versioned('/portal.css')}">
+${styles.map((name) => `<link rel="stylesheet" href="${escapeHtml(versioned(`/assets/${name}.css`))}">`).join('\n')}
 </head>
 <body>
 <header class="topbar"><a href="/" class="brand"><img class="brand-ssw" src="/ssw-logo.png" alt="SSW"><span class="brand-divider" aria-hidden="true"></span><span class="walrus-mark" aria-hidden="true">${WALRUS_SVG}</span><span class="brand-text"><span class="brand-name">SSW.Walrus</span><span class="brand-sub">CTF Intelligence</span></span></a>${nav}${account}</header>
 <main${wide ? ' class="wide"' : ''}>${body}</main>
-<script src="/walrus.js" defer></script>
+<script src="${versioned('/walrus.js')}" defer></script>
 </body>
 </html>`;
 }

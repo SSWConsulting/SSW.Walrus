@@ -59,7 +59,7 @@
 .lens-form label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 0; }
 .lens-form .lens-survey { flex: 1 1 260px; }
 .lens-form .lens-question { flex: 2 1 360px; }
-.lens-form select, .lens-form input[type="search"] { font: inherit; font-size: 14px; color: var(--charcoal); padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; width: 100%; min-width: 0; }
+.lens-form select, .lens-form input[type="search"] { box-sizing: border-box; height: 38px; font: inherit; font-size: 14px; color: var(--charcoal); padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; width: 100%; min-width: 0; }
 .lens-form input[type="search"] { -webkit-appearance: none; appearance: none; }
 .lens-form button { font: inherit; font-weight: 600; padding: 9px 18px; border: 0; border-radius: 8px; background: var(--primary); color: #fff; cursor: pointer; }
 .lens-form button:hover { filter: brightness(.95); }

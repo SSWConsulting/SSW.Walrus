@@ -403,7 +403,7 @@ test('insights pages carry no inline style or script, and db null shows no histo
   assert.doesNotMatch(html, /style=/);
   assert.doesNotMatch(html, /<script>/);
   assert.equal([...html.matchAll(/<script\b/g)].length, 1, 'only the shell\'s walrus.js');
-  assert.match(html, /href="\/assets\/insights\.css"/);
+  assert.match(html, /href="\/assets\/insights\.css\?v=[0-9a-f]{10}"/);
   assert.match((await get('/insights', null)).html, /No history yet/);
 });
 

@@ -8,6 +8,7 @@ import { blobName, isSswStaff, loadConfig, safeReturnTo } from '../src/config.js
 import { seal } from '../src/session.js';
 import { pageRoutes } from '../src/pages/index.js';
 import { notBuiltYet } from '../src/pages/stub.js';
+import { shell } from '../src/views.js';
 
 const KEY = randomBytes(32);
 const config = {
@@ -310,6 +311,16 @@ test('/assets/portal-pages.css is public', () => withServer({}, async (port) => 
   const res = await call(port, '/assets/portal-pages.css');
   assert.equal(res.status, 200);
   assert.equal(res.headers['content-type'], 'text/css; charset=utf-8');
+}));
+
+test('pages link the script and stylesheets by content hash, and the server ignores the hash', () => withServer({}, async (port) => {
+  const html = shell('Test', '<p>x</p>', null, { styles: ['insights'] });
+  for (const path of ['/walrus.js', '/portal.css', '/assets/insights.css']) {
+    const m = html.match(new RegExp(`"(${path.replace(/[./]/g, '\\$&')}\\?v=[0-9a-f]{10})"`));
+    assert.ok(m, `${path} has a ?v= hash`);
+    const res = await call(port, m[1]);
+    assert.equal(res.status, 200, m[1]);
+  }
 }));
 
 test('avatars crop profile photos from the top, so the head is not cut off', async () => {

@@ -41,11 +41,13 @@ ${styles.map((name) => `<link rel="stylesheet" href="/assets/${escapeHtml(name)}
 </html>`;
 }
 
-export function surveysPage(surveys, user) {
+// The plain list from the reports container, for a portal with no walrus.db yet.
+export function surveysPage(surveys, user, url = null) {
+  const paged = paginate(surveys, url, 25);
   const items = surveys.length
-    ? surveys.map((s) => `<li><a href="/${encodeURIComponent(s.slug)}/"><span class="title">${escapeHtml(s.title)}</span><span class="date">${escapeHtml(auDate(s.updated))}</span></a></li>`).join('')
+    ? paged.items.map((s) => `<li><a href="/${encodeURIComponent(s.slug)}/"><span class="title">${escapeHtml(s.title)}</span><span class="date">${escapeHtml(auDate(s.updated))}</span></a></li>`).join('')
     : '<li class="empty">No dashboards yet.</li>';
-  return shell('Chewing the Fats', `<h1>Chewing the Fat dashboards</h1><p class="lead">Each week's Chewing the Fat digest, newest first.</p><ul class="surveys">${items}</ul>`, user);
+  return shell('Chewing the Fats', `<h1>Chewing the Fat dashboards</h1><p class="lead">Each week's Chewing the Fat digest, newest first.</p><ul class="surveys">${items}</ul>${pager(paged, url, 'Chewing the Fats')}`, user);
 }
 
 export function messagePage(title, message, action = '') {
@@ -68,4 +70,39 @@ export function avatar(name, photoUrl, px = 32) {
 // What a cross-survey page shows before the first walrus.db exists.
 export function noHistoryPage(user) {
   return shell('No history yet', '<section class="message"><h1>No history yet</h1><p>Walrus has not built its history across Chewing the Fats yet. The weekly dashboards still work.</p><a class="button" href="/">All dashboards</a></section>', user, { styles: ['portal-pages'] });
+}
+
+// One page of a list that grows. `?page=` picks it: missing or not a number is page 1, past the end is
+// the last page. `from` and `to` count from 1, for "21–40 of 389".
+export function paginate(items, url, size) {
+  const pages = Math.max(1, Math.ceil(items.length / size));
+  const asked = Number(url?.searchParams.get('page'));
+  const page = Number.isInteger(asked) && asked > 1 ? Math.min(asked, pages) : 1;
+  const start = (page - 1) * size;
+  const shown = items.slice(start, start + size);
+  return { items: shown, page, pages, total: items.length, from: shown.length ? start + 1 : 0, to: start + shown.length };
+}
+
+// The same address on page n. Every other query value (search, year, alumni) stays.
+export function pageHref(url, n, hash = '') {
+  const params = new URLSearchParams(url?.search || '');
+  if (n > 1) params.set('page', String(n));
+  else params.delete('page');
+  return `${url?.pathname || '/'}${params.size ? `?${params}` : ''}${hash}`;
+}
+
+// Previous, the page numbers (the first, the last and two each side of this one), Next, and
+// "21–40 of 389 {noun}". Nothing when everything fits on one page.
+export function pager({ page, pages, total, from, to }, url, noun = 'shown', hash = '') {
+  if (pages <= 1) return '';
+  const link = (n, label, rel = '') => `<a href="${escapeHtml(pageHref(url, n, hash))}"${rel ? ` rel="${rel}"` : ''}${n === page && !rel ? ' aria-current="page"' : ''}>${label}</a>`;
+  const numbers = [];
+  for (let n = 1; n <= pages; n += 1) {
+    if (n === 1 || n === pages || Math.abs(n - page) <= 2) numbers.push(`<li>${link(n, n)}</li>`);
+    else if (numbers.at(-1) !== '<li class="gap">…</li>') numbers.push('<li class="gap">…</li>');
+  }
+  const prev = page > 1 ? link(page - 1, 'Previous', 'prev') : '<span class="off">Previous</span>';
+  const next = page < pages ? link(page + 1, 'Next', 'next') : '<span class="off">Next</span>';
+  return `<nav class="pager" aria-label="Pages">${prev}<ol>${numbers.join('')}</ol>${next}`
+    + `<span class="muted small pager-count">${from}–${to} of ${total} ${escapeHtml(noun)}</span></nav>`;
 }

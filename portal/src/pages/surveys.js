@@ -1,5 +1,8 @@
 import { listSurveys } from '../storage.js';
-import { auDate, escapeHtml, shell, surveysPage } from '../views.js';
+import { auDate, escapeHtml, pager, paginate, shell, surveysPage } from '../views.js';
+
+// Weeks on one page of the list. The back-fill alone stores hundreds.
+export const WEEKS_PER_PAGE = 25;
 
 // "/" — every dashboard in one list, newest first, with a year filter beside it. With walrus.db: each
 // stored week (topic, date, response count, headline) plus any reports folder that has no stored week.
@@ -50,16 +53,18 @@ function homeHref(q, year) {
 
 // `found` is every survey that matches the search; `years` is every year there is, so a year with no
 // match stays in the filter with a 0.
-export function weeksPage({ found, years, q, year }, user) {
+export function weeksPage({ found, years, q, year, url }, user) {
   const weeks = year ? found.filter((w) => yearOf(w) === year) : found;
+  const paged = paginate(weeks, url, WEEKS_PER_PAGE);
   const search = `<form class="search" method="get" action="/" role="search"><input type="search" name="q" value="${escapeHtml(q)}" placeholder="Search topics and headlines" aria-label="Search Chewing the Fats">${year ? `<input type="hidden" name="year" value="${year}">` : ''}<button type="submit">Search</button></form>`
     + (q ? `<p class="muted small search-note">${weeks.length} matching &ldquo;${escapeHtml(q)}&rdquo;${year ? ` in ${year}` : ''} · <a href="/">Show all</a></p>` : '');
   const yearLink = (value, label, n) => `<li><a href="${escapeHtml(homeHref(q, value))}"${value === year ? ' aria-current="true"' : ''}><span>${label}</span><span class="year-count">${n}</span></a></li>`;
   const filter = years.length
     ? `<nav class="years" aria-label="Filter by year"><h2>Year</h2><ul>${yearLink('', 'All years', found.length)}${years.map((y) => yearLink(y, y, found.filter((w) => yearOf(w) === y).length)).join('')}</ul></nav>`
     : '';
-  const list = years.map((y) => [y, weeks.filter((w) => yearOf(w) === y)]).filter(([, items]) => items.length)
+  const list = (years.map((y) => [y, paged.items.filter((w) => yearOf(w) === y)]).filter(([, items]) => items.length)
     .map(([y, items]) => `<h2 class="year-heading">${y}</h2><ul class="surveys weeks">${items.map(weekItem).join('')}</ul>`).join('')
+    + pager(paged, url, 'Chewing the Fats'))
     || `<ul class="surveys"><li class="empty">${q ? 'No Chewing the Fats match that search.' : 'No dashboards yet.'}</li></ul>`;
   return shell('Chewing the Fats',
     `<h1>Chewing the Fat dashboards</h1><p class="lead">Each week's Chewing the Fat digest, newest first.</p><div class="survey-browser">${filter}<div>${search}${list}</div></div>`,
@@ -71,7 +76,7 @@ export const routes = [{
   match: (pathname) => (pathname === '/' ? {} : null),
   async handle({ url, user, db, reports }) {
     const folders = await listSurveys(reports);
-    if (!db) return { status: 200, html: surveysPage(folders, user) };
+    if (!db) return { status: 200, html: surveysPage(folders, user, url) };
 
     const q = (url.searchParams.get('q') || '').trim().slice(0, 100);
     const needle = q.toLowerCase();
@@ -82,7 +87,7 @@ export const routes = [{
     } catch (err) {
       // A walrus.db that opens but cannot be read: the dashboard list must still work.
       console.warn(`walrus.db unreadable, showing the plain list: ${err.message}`);
-      return { status: 200, html: surveysPage(folders, user) };
+      return { status: 200, html: surveysPage(folders, user, url) };
     }
     const stored = new Set(all.map((w) => w.dashboard_slug).filter(Boolean));
     const surveys = [...all, ...folders.filter((s) => !stored.has(s.slug)).map(folderWeek)].sort(byNewest);
@@ -90,6 +95,6 @@ export const routes = [{
     const asked = url.searchParams.get('year') || '';
     const year = years.includes(asked) ? asked : '';
     const found = surveys.filter((w) => matches(needle, w.topic, w.headline, w.idea, w.rule_title, w.published === undefined ? '' : w.dashboard_slug));
-    return { status: 200, html: weeksPage({ found, years, q, year }, user) };
+    return { status: 200, html: weeksPage({ found, years, q, year, url }, user) };
   },
 }];

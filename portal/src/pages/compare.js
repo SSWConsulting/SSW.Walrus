@@ -1,5 +1,9 @@
-import { escapeHtml, noHistoryPage, shell } from '../views.js';
+import { escapeHtml, noHistoryPage, pager, paginate, shell } from '../views.js';
 import { readingDb, segmentMatcher } from './stub.js';
+
+// Questions on one page of /compare, and weeks on one page of a comparison.
+export const GROUPS_PER_PAGE = 24;
+export const COLUMNS_PER_PAGE = 8;
 
 // /compare            every question group asked in 2 or more weeks
 // /compare?group={id} that group's weeks side by side: the same option rows in the same order,
@@ -121,13 +125,14 @@ const membersOf = (db, groupId) => db.prepare(`
   WHERE g.group_id = ?
   ORDER BY w.survey_date, g.week_id`).all(groupId);
 
-function indexPage(db, user) {
+function indexPage(db, user, url) {
   const groups = db.prepare(`
     SELECT g.group_id, COUNT(DISTINCT g.week_id) AS weeks, MIN(w.survey_date) AS first, MAX(w.survey_date) AS last
     FROM question_groups g JOIN weeks w ON w.week_id = g.week_id
     GROUP BY g.group_id HAVING COUNT(DISTINCT g.week_id) >= 2
     ORDER BY last DESC, g.group_id`).all();
-  const cards = groups.map((g) => {
+  const paged = paginate(groups, url, GROUPS_PER_PAGE);
+  const cards = paged.items.map((g) => {
     const members = membersOf(db, g.group_id);
     const latest = members[members.length - 1];
     const topics = [...new Set(members.map((m) => m.topic))];
@@ -138,11 +143,11 @@ function indexPage(db, user) {
   }).join('');
   const body = `<h1>Compare</h1>
 <p class="lead">The same question asked in different weeks, side by side. Only questions that ask the same thing with the same answer options are matched.</p>
-${groups.length ? `<div class="grid">${cards}</div>` : '<p class="card muted">No question has been asked in more than one week yet.</p>'}`;
+${groups.length ? `<div class="grid">${cards}</div>${pager(paged, url, 'questions')}` : '<p class="card muted">No question has been asked in more than one week yet.</p>'}`;
   return page('Compare', body, user, 'compare');
 }
 
-function groupPage(db, user, groupId) {
+function groupPage(db, user, groupId, url) {
   const members = membersOf(db, groupId);
   const weeks = new Set(members.map((m) => m.week_id));
   const types = new Set(members.map((m) => m.type));
@@ -165,7 +170,9 @@ function groupPage(db, user, groupId) {
   }
   const top = type === 'rating' ? Math.max(...answers.map((a) => ratingTop(a))) : 0;
 
-  const cols = members.map((m, i) => {
+  // Paged by week, and page 1 holds the newest weeks. Each page still reads oldest to newest.
+  const paged = paginate([...weeks].reverse(), url, COLUMNS_PER_PAGE);
+  const cols = members.map((m, i) => [m, i]).filter(([m]) => paged.items.includes(m.week_id)).map(([m, i]) => {
     let stats = '';
     let bars = '';
     if (isChoice(type)) {
@@ -211,7 +218,7 @@ ${bars}
   const body = `<nav class="subnav"><a href="/compare">All comparisons</a></nav>
 <h1>${escapeHtml(questionTitle(members[members.length - 1]))}</h1>
 <p class="lead">${notes}</p>
-<div class="compare-grid cols-${Math.min(members.length, 4)}">${cols}</div>`;
+<div class="compare-grid cols-${Math.min(members.filter((m) => paged.items.includes(m.week_id)).length, 4)}">${cols}</div>${pager(paged, url, 'weeks')}`;
   return page(`Compare · ${questionTitle(members[members.length - 1])}`, body, user, 'compare');
 }
 
@@ -221,6 +228,6 @@ export const routes = [{
   async handle({ url, user, db }) {
     if (!db) return { status: 200, html: noHistoryPage(user) };
     const groupId = url.searchParams.get('group');
-    return readingDb('compare', user, () => (groupId ? groupPage(db, user, groupId) : indexPage(db, user)));
+    return readingDb('compare', user, () => (groupId ? groupPage(db, user, groupId, url) : indexPage(db, user, url)));
   },
 }];

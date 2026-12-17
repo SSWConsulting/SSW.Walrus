@@ -15,7 +15,8 @@ a.card:hover { box-shadow: 0 4px 12px rgba(0,0,0,.08); border-color: rgba(205,66
 .tag.amber { background: #fffbeb; color: #92400e; }
 .tag.green { background: #f0fdf4; color: #166534; }
 .qnum { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; color: var(--muted); }
-.avatar { border-radius: 50%; object-fit: cover; flex: none; background: #e5e7eb; }
+/* SSW profile photos are portrait (172x242) with the head near the top: crop from the top so the face sits in the circle. */
+.avatar { border-radius: 50%; object-fit: cover; object-position: 50% 0; flex: none; background: #e5e7eb; }
 .avatar-initials { display: inline-flex; align-items: center; justify-content: center; color: #4b5563; font-weight: 600; }
 .avatar-24 { width: 24px; height: 24px; font-size: 10px; }
 .avatar-32 { width: 32px; height: 32px; font-size: 12px; }

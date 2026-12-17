@@ -312,6 +312,14 @@ test('/assets/portal-pages.css is public', () => withServer({}, async (port) => 
   assert.equal(res.headers['content-type'], 'text/css; charset=utf-8');
 }));
 
+test('avatars crop profile photos from the top, so the head is not cut off', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../public/assets/portal-pages.css', import.meta.url), 'utf8');
+  const rule = css.match(/^\.avatar \{[^}]*\}/m)?.[0] ?? '';
+  assert.match(rule, /object-fit: cover/);
+  assert.match(rule, /object-position: 50% 0/);
+});
+
 test('/assets cannot escape the assets folder', () => withServer({}, async (port) => {
   for (const path of ['/assets/../src/app.js', '/assets/%2e%2e/src/app.js', '/assets/missing.css', '/assets/x.html']) {
     const res = await call(port, path);

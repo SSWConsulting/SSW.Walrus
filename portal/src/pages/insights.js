@@ -93,6 +93,25 @@ function availableLenses(people) {
   return Object.keys(LENSES).filter((by) => [...people.values()].some((p) => p[by] && p[by] !== UNKNOWN));
 }
 
+// A survey's default question: its first topic choice question, else its first question.
+function firstQuestion(qs) {
+  return qs.find((q) => isChoice(q.type) && q.about === 'topic') || qs[0];
+}
+
+// The newest week whose "DD/MM/YYYY · Topic" label holds every word typed, in any order and case.
+// An exact label (a datalist pick) always wins.
+function findWeek(weeks, text) {
+  const norm = (t) => t.toLowerCase().replace(/[^a-z0-9/]+/g, ' ').trim();
+  const exact = weeks.find((w) => w.label === text);
+  if (exact) return exact;
+  const words = norm(text).split(' ').filter(Boolean);
+  if (!words.length) return null;
+  return weeks.find((w) => {
+    const label = norm(w.label);
+    return words.every((word) => label.includes(word));
+  }) || null;
+}
+
 function lenses(db, people, questions, url) {
   const available = availableLenses(people);
   if (!available.length) return '';
@@ -101,38 +120,69 @@ function lenses(db, people, questions, url) {
 
   const structured = [...questions.values()].filter((q) => isStructured(q.type))
     .sort((a, b) => b.survey_date.localeCompare(a.survey_date) || b.week_id.localeCompare(a.week_id) || a.number - b.number);
+  // One entry per week, newest first, each with its structured questions in form order.
+  // The label is the survey's name in the picker, so it must be unique: a repeat gets " (2)", " (3)".
+  const weeks = [];
+  const labels = new Map();
+  for (const q of structured) {
+    if (!weeks.length || weeks[weeks.length - 1].weekId !== q.week_id) {
+      const base = `${dmy(q.survey_date)} · ${q.topic}`;
+      const n = (labels.get(base) || 0) + 1;
+      labels.set(base, n);
+      weeks.push({ weekId: q.week_id, label: n > 1 ? `${base} (${n})` : base, qs: [] });
+    }
+    weeks[weeks.length - 1].qs.push(q);
+  }
+
+  // The question comes from ?week=&qid= (links), ?q=week|qid (older links) or the picker's ?survey=&qid=&from=.
   let weekId = params.get('week');
   let qid = params.get('qid');
   if ((!weekId || !qid) && params.get('q')) [weekId, qid] = params.get('q').split('|');
-  const asked = Boolean(weekId || qid);
-  // No question asked for: the latest week's first choice question (else its first rating).
-  if (!asked && structured.length) {
-    const latest = structured.filter((q) => q.week_id === structured[0].week_id);
-    const pick = latest.find((q) => isChoice(q.type) && q.about === 'topic') || latest[0];
-    [weekId, qid] = [pick.week_id, pick.qid];
+  const search = (params.get('survey') || '').trim();
+  let noMatch = false;
+  // A cleared survey box keeps the survey the page was showing.
+  if (!search && params.get('from') && !params.get('week') && !params.get('q')) weekId = params.get('from');
+  if (search) {
+    const week = findWeek(weeks, search);
+    if (!week) noMatch = true;
+    else {
+      weekId = week.weekId;
+      // A qid is only kept while the survey stays the same: q2 of one week is not q2 of another.
+      if (params.get('from') !== week.weekId) qid = null;
+    }
   }
-  const question = questions.get(`${weekId}/${qid}`);
+  // A survey with no question asked for opens at its first choice question (else its first rating).
+  if (!qid && weekId) {
+    const week = weeks.find((w) => w.weekId === weekId);
+    if (week) qid = firstQuestion(week.qs).qid;
+  }
+  // Nothing asked for: the latest week.
+  if (!weekId && !qid && !noMatch && weeks.length) [weekId, qid] = [weeks[0].weekId, firstQuestion(weeks[0].qs).qid];
+  const question = noMatch ? null : questions.get(`${weekId}/${qid}`);
   const chosen = question && isStructured(question.type) ? question : null;
+  const shownWeek = chosen ? weeks.find((w) => w.weekId === chosen.week_id) : null;
 
-  // The picker: a plain GET form (no script), one optgroup per week.
-  const weeks = [];
-  for (const q of structured) {
-    if (!weeks.length || weeks[weeks.length - 1].weekId !== q.week_id) weeks.push({ weekId: q.week_id, label: `${dmy(q.survey_date)} · ${q.topic}`, qs: [] });
-    weeks[weeks.length - 1].qs.push(q);
-  }
-  const options = weeks.map((w) => `<optgroup label="${escapeHtml(w.label)}">${w.qs.map((q) => {
-    const value = `${q.week_id}|${q.qid}`;
-    return `<option value="${escapeHtml(value)}"${chosen && chosen === q ? ' selected' : ''}>Q${q.number} ${escapeHtml(questionTitle(q))}</option>`;
-  }).join('')}</optgroup>`).join('');
+  // The picker is two fields, so it never lists every question of every week:
+  //   Survey    a text box with a datalist of weeks, which the browser filters as you type (date or topic)
+  //   Question  only the chosen survey's questions
+  // It is a plain GET form, so it works without a script. walrus.js submits it when a field changes.
+  const weekOptions = weeks.map((w) => `<option value="${escapeHtml(w.label)}"></option>`).join('');
+  const questionOptions = shownWeek ? shownWeek.qs.map((q) => `<option value="${escapeHtml(q.qid)}"${q === chosen ? ' selected' : ''}>Q${q.number} ${escapeHtml(questionTitle(q))}</option>`).join('') : '';
   const lensOptions = available.map((key) => `<option value="${key}"${key === by ? ' selected' : ''}>By ${LENSES[key].toLowerCase()}</option>`).join('');
+  const surveyValue = noMatch ? search : shownWeek ? shownWeek.label : '';
   const form = `<form class="lens-form" method="get" action="/insights#lenses">
-<label><span>Question</span><select name="q">${options}</select></label>
-<label><span>Split</span><select name="by">${lensOptions}</select></label>
+<label class="lens-survey"><span>Survey</span><input type="search" name="survey" list="lens-weeks" value="${escapeHtml(surveyValue)}" placeholder="Type a topic or a date, such as 11/12" autocomplete="off" data-autosubmit data-select-on-focus></label>
+<datalist id="lens-weeks">${weekOptions}</datalist>
+${shownWeek ? `<input type="hidden" name="from" value="${escapeHtml(shownWeek.weekId)}">` : ''}
+${questionOptions ? `<label class="lens-question"><span>Question</span><select name="qid" data-autosubmit>${questionOptions}</select></label>` : ''}
+<label><span>Split</span><select name="by" data-autosubmit>${lensOptions}</select></label>
 <button type="submit">Show</button>
 </form>`;
 
   let result;
-  if (!chosen) {
+  if (noMatch) {
+    result = emptyNote(`No survey matches “${search}”. Type part of a topic or a date, such as 11/12/2026.`);
+  } else if (!chosen) {
     result = emptyNote('Pick a question to see its answers split by office or role.');
   } else {
     const answers = answersOf(db, chosen.week_id, chosen.qid).filter((a) => people.has(a.person_key));

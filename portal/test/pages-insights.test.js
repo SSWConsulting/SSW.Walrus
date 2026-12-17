@@ -112,6 +112,30 @@ function rulesDb() {
   return db;
 }
 
+test('rules index searches titles and topics, and filters by the year a rule was rated', async () => {
+  const cardsOf = (html) => html.split('<a class="card rule-card"').slice(1);
+  const aspire = await get('/rules?q=ASPIRE');
+  assert.equal(cardsOf(aspire.html).length, 1);
+  assert.match(cardsOf(aspire.html)[0], /href="\/rules\/dotnet-aspire"/);
+  assert.match(aspire.html, /1 matching &ldquo;ASPIRE&rdquo;/);
+  assert.match(aspire.html, /<input type="search" name="q" value="ASPIRE"/);
+
+  assert.match((await get('/rules?q=no-such-thing')).html, /No rule matches that search\./);
+
+  const db = fixtureDb();
+  db.prepare("UPDATE weeks SET survey_date = '2025-05-02' WHERE week_id = '2026-05-02-ctf-ai-cli-tools'").run();
+  const all = await get('/rules', db);
+  assert.match(all.html, /aria-label="Filter by year rated"/);
+  assert.match(all.html, /<span>2026<\/span><span class="year-count">2<\/span>/);
+  assert.match(all.html, /<span>2025<\/span><span class="year-count">1<\/span>/);
+  const y2025 = await get('/rules?year=2025', db);
+  assert.equal(cardsOf(y2025.html).length, 1);
+  assert.match(cardsOf(y2025.html)[0], /href="\/rules\/ai-cli-tools"/);
+  assert.match(y2025.html, /href="\/rules\?year=2025" aria-current="true"/);
+  // A year that is not in the data shows every rule.
+  assert.equal(cardsOf((await get('/rules?year=1999', db)).html).length, 2);
+});
+
 test('rules index lists every rule with weeks rated and latest mean', async () => {
   const { status, html } = await get('/rules');
   assert.equal(status, 200);
@@ -193,7 +217,7 @@ test('contrarians ranked by score with up to 5 example questions', async () => {
   db.prepare('INSERT INTO stats_contrarian VALUES (?, ?, ?, ?, ?)').run('pk_ben', 20, 6, 0.3, JSON.stringify(seven));
   // Fewer than 10 answered questions is not ranked, whatever the score.
   db.prepare('INSERT INTO stats_contrarian VALUES (?, ?, ?, ?, ?)').run('pk_finn', 9, 9, 1, '[]');
-  const { status, html } = await get('/insights', db);
+  const { status, html } = await get('/insights?alumni=show', db);
   assert.equal(status, 200);
   assert.match(html, /aria-current="page">Insights/);
   const rows = ranks(section(html, 'contrarians'));
@@ -212,7 +236,7 @@ test('contrarians ranked by score with up to 5 example questions', async () => {
 });
 
 test('twins lists top pairs by agreement with shared count', async () => {
-  const { html } = await get('/insights');
+  const { html } = await get('/insights?alumni=show');
   const rows = ranks(section(html, 'twins'));
   assert.equal(rows.length, 2, 'each pair once; a pair that mostly disagrees is not a twin');
   assert.match(rows[0], /Ava Nguyen/);
@@ -227,7 +251,7 @@ test('twins lists top pairs by agreement with shared count', async () => {
 });
 
 test('office lens filters a question\'s distribution by office', async () => {
-  const { status, html } = await get(`/insights?qid=q2&week=${W3}&by=office`);
+  const { status, html } = await get(`/insights?qid=q2&week=${W3}&by=office&alumni=show`);
   assert.equal(status, 200);
   const lens = section(html, 'lenses');
   assert.match(lens, /Favourite AI CLI/);
@@ -311,7 +335,7 @@ test('two surveys with the same date and topic get different labels, and each ca
 });
 
 test('role lens groups Unknown last', async () => {
-  const { html } = await get(`/insights?qid=q2&week=${W1}&by=role`);
+  const { html } = await get(`/insights?qid=q2&week=${W1}&by=role&alumni=show`);
   const cols = columns(section(html, 'lenses'));
   assert.deepEqual(cols.map((c) => c.slice(0, c.indexOf('"'))), ['Developers', 'Designers', 'Unknown']);
   // Dan's role is empty on SSW.People ("Unknown") and Eve has no roster entry: one group.
@@ -320,7 +344,7 @@ test('role lens groups Unknown last', async () => {
 });
 
 test('lens shows a rating question as a mean and a distribution per group', async () => {
-  const { html } = await get(`/insights?qid=q1&week=${W2}&by=office`);
+  const { html } = await get(`/insights?qid=q1&week=${W2}&by=office&alumni=show`);
   const cols = columns(section(html, 'lenses'));
   // Sydney: Ava 4, Dan 5 -> 4.5.
   assert.match(cols[0], /^Sydney/);
@@ -438,7 +462,7 @@ test('rule comments belong to that rule only, matched per week by rule slug', as
   assert.doesNotMatch(html, /Comment on the advanced rule\./, 'a longer rule slug is not a match');
   assert.match(html, /AI CLI comment from the Aspire week\./, 'a trailing slash still matches');
   assert.match(html, /Comment via a bare link\./, 'a link without https or with a query still matches');
-  const aspire = await get('/rules/dotnet-aspire', db);
+  const aspire = await get('/rules/dotnet-aspire?alumni=show', db);
   assert.match(aspire.html, /Aspire comment\./);
   assert.doesNotMatch(aspire.html, /AI CLI comment from the Aspire week\./);
 });
@@ -488,7 +512,7 @@ test('compare leaves N/A answers out of each week\'s base and shows the base', a
 });
 
 test('office and role lenses leave N/A answers out of each group\'s base', async () => {
-  const { html } = await get(`/insights?qid=q2&week=${W2}&by=role`);
+  const { html } = await get(`/insights?qid=q2&week=${W2}&by=role&alumni=show`);
   const cols = columns(section(html, 'lenses'));
   assert.deepEqual(cols.map((c) => c.slice(0, c.indexOf('"'))), ['Developers', 'Designers', 'Unknown']);
   for (const col of cols) assert.ok(!labelsIn(col).includes('Not a dev'));
@@ -558,4 +582,50 @@ test('an option that is N/A in only one week is a row; that week shows it as N/A
   // November: a real answer, so every pick counts and the shares add up to 100
   assert.deepEqual(valuesIn(nov), ['33%', '17%', '33%', '17%']);
   assert.match(nov, /6 answered/);
+});
+
+// ---------- Hide alumni (Dan Wright is past staff in the fixture) ----------
+
+test('insights hides alumni by default, and the box shows them again', async () => {
+  const { html } = await get(`/insights?qid=q2&week=${W3}&by=office`);
+  assert.match(html, /<form class="alumni-filter" method="get" action="\/insights">/);
+  assert.match(html, /value="hide" data-autosubmit checked> Hide alumni/);
+  // The box's form keeps the lens, so ticking it changes nothing else.
+  assert.match(html, new RegExp(`alumni-filter[^]*name="week" value="${W3}"[^]*name="by" value="office"`));
+  assert.doesNotMatch(section(html, 'contrarians'), /Dan Wright/);
+  assert.doesNotMatch(section(html, 'twins'), /Dan Wright/);
+  assert.equal(ranks(section(html, 'twins')).length, 1, 'the Chloe & Dan pair goes with Dan');
+  // Sydney held Ava and Dan; with Dan hidden only Ava counts.
+  const sydney = columns(section(html, 'lenses')).find((c) => c.startsWith('Sydney'));
+  assert.match(sydney, /1 answered/);
+  assert.doesNotMatch(section(html, 'lenses'), /name="alumni" value="show"/, 'the lens form keeps the default');
+
+  const shown = await get(`/insights?qid=q2&week=${W3}&by=office&alumni=show`);
+  assert.match(section(shown.html, 'contrarians'), /Dan Wright/);
+  assert.match(shown.html, /value="hide" data-autosubmit> Hide alumni/, 'box unticked');
+  assert.match(section(shown.html, 'lenses'), /<input type="hidden" name="alumni" value="show">/, 'the lens form keeps the choice');
+});
+
+test('insights shows a signed-in person even when the roster calls them alumni, and has no box without alumni', async () => {
+  const db = fixtureDb();
+  const { personKey } = await import('../src/pages/people.js');
+  db.prepare("UPDATE people SET person_key = ? WHERE person_key = 'pk_dan'").run(personKey(USER.email));
+  db.prepare("UPDATE stats_contrarian SET person_key = ? WHERE person_key = 'pk_dan'").run(personKey(USER.email));
+  assert.match(section((await get('/insights', db)).html, 'contrarians'), /Dan Wright/);
+
+  const none = fixtureDb();
+  none.exec('UPDATE people SET current = 1');
+  assert.doesNotMatch((await get('/insights', none)).html, /alumni-filter/);
+});
+
+test('a rule page hides comments from alumni, but its rating bars still count everyone', async () => {
+  const hidden = await get('/rules/dotnet-aspire', rulesDb());
+  assert.doesNotMatch(hidden.html, /Mention the dashboard first\./);
+  assert.match(hidden.html, /Only alumni commented on the rule that week\./);
+  assert.match(hidden.html, /checked> Hide alumni \(1\)/);
+  assert.match(hidden.html, /6 answered · Mean 3\.7/, 'Dan\'s rating stays in the week\'s numbers');
+  const shown = await get('/rules/dotnet-aspire?alumni=show', rulesDb());
+  assert.match(shown.html, /Mention the dashboard first\./);
+  // No alumni comments on this page: no box.
+  assert.doesNotMatch((await get('/rules/ai-cli-tools', rulesDb())).html, /alumni-filter/);
 });

@@ -1,5 +1,7 @@
 import { avatar, escapeHtml, noHistoryPage } from '../views.js';
 import { readingDb, segmentMatcher } from './stub.js';
+import { alumniForm, alumniKeys, showAlumni } from './alumni.js';
+import { personKey } from './people.js';
 import {
   answersOf, barList, baseLabel, choiceDistribution, dmy, naOptionsOf, nothingToCount, isChoice, isStructured, optionOrder, page, parseJson,
   questionTitle, ratingDistribution, ratingTop,
@@ -25,9 +27,11 @@ const MIN_TWIN_AGREEMENT = 0.5;
 const UNKNOWN = 'Unknown';
 const LENSES = { office: 'Office', role: 'Role' };
 
-function peopleMap(db) {
+// Everyone a section may name or count. Past staff are left out unless `hide` is empty, and every
+// section skips anyone not in this map.
+function peopleMap(db, hide = new Set()) {
   return new Map(db.prepare('SELECT person_key, display_name, name_slug, photo_url, office, role FROM people').all()
-    .map((p) => [p.person_key, p]));
+    .filter((p) => !hide.has(p.person_key)).map((p) => [p.person_key, p]));
 }
 
 function questionMap(db) {
@@ -174,6 +178,7 @@ function lenses(db, people, questions, url) {
 <label class="lens-survey"><span>Survey</span><input type="search" name="survey" list="lens-weeks" value="${escapeHtml(surveyValue)}" placeholder="Type a topic or a date, such as 11/12" autocomplete="off" data-autosubmit data-select-on-focus></label>
 <datalist id="lens-weeks">${weekOptions}</datalist>
 ${shownWeek ? `<input type="hidden" name="from" value="${escapeHtml(shownWeek.weekId)}">` : ''}
+${showAlumni(url) ? '<input type="hidden" name="alumni" value="show">' : ''}
 ${questionOptions ? `<label class="lens-question"><span>Question</span><select name="qid" data-autosubmit>${questionOptions}</select></label>` : ''}
 <label><span>Split</span><select name="by" data-autosubmit>${lensOptions}</select></label>
 <button type="submit">Show</button>
@@ -243,7 +248,9 @@ ${examples ? `<ul class="examples">${examples}</ul>` : ''}</li>`;
 }
 
 function insightsPage(db, user, url) {
-  const people = peopleMap(db);
+  const show = showAlumni(url);
+  const alumni = alumniKeys(db, personKey(user?.email));
+  const people = peopleMap(db, show ? new Set() : alumni);
   const questions = questionMap(db);
   const lensHtml = lenses(db, people, questions, url);
   const nav = [['contrarians', 'Contrarians'], ['twins', 'Opinion twins'], ...(lensHtml ? [['lenses', 'Office & role']] : []), ['gaps', 'Topic gaps']]
@@ -251,6 +258,7 @@ function insightsPage(db, user, url) {
   const body = `<h1>Insights</h1>
 <p class="lead">Patterns across every stored Chewing the Fat. All numbers are counted from the answers people gave.</p>
 <nav class="subnav">${nav}</nav>
+${alumni.size ? alumniForm(url, show) : ''}
 ${contrarians(db, people, questions)}
 ${twins(db, people)}
 ${lensHtml}

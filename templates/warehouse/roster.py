@@ -18,7 +18,9 @@ current staff. "name:" keys (no email) go straight to the
 name match.
 
 Only office, role ("Unknown" when empty), jobTitle, sswPeopleSlug and current (the feed's isActive)
-are kept. A person who was in an earlier roster but is no longer in the feed at all is not current. The feed also
+are kept. A person who was in an earlier roster but is no longer in the feed at all is not current.
+Nor is a respondent with no CRM record whose full name is a profile folder that has no CRM record:
+SSW.People keeps the folders of some past staff after the CRM drops them, and builds no page for them. The feed also
 carries billing rates, emails and social links; none of it is ever written. If the site cannot be
 read, the previous roster.json is kept as is.
 """
@@ -103,6 +105,23 @@ class _Site:
                 self.node_by_folder[folder] = n
         self.folders = sorted(self.node_by_folder)
         self.has_page = {f for fs in folders_by_id.values() for f in fs}
+        # Profile folders with no CRM record, by full name ("Chris-Schultz" -> "chris schultz").
+        crm_ids = {n["id"] for n in nodes}
+        self.orphans = {}
+        for pid, folders in folders_by_id.items():
+            if pid in crm_ids:
+                continue
+            for f in folders:
+                self.orphans.setdefault(normalise_name(f.replace("-", " ")), []).append(f)
+
+    def past_staff_entry(self, name):
+        """The entry for a respondent whose exact full name is one profile folder the CRM no longer
+        lists, else None. Nothing else about them is known, so only the folder and current=False."""
+        folders = self.orphans.get(normalise_name(name)) or []
+        if len(folders) != 1:
+            return None
+        return {"office": None, "role": "Unknown", "jobTitle": None,
+                "sswPeopleSlug": folders[0].lower(), "current": False}
 
     def by_slug(self, slug):
         for f in self.folders:
@@ -186,7 +205,7 @@ def fetch_roster(data_dir, opener=urllib.request.urlopen, now=None):
         return emails[folder]
 
     prev_people = (previous or {}).get("people") or {}
-    people, matched = {}, {"email": 0, "name": 0, "kept": 0}
+    people, matched = {}, {"email": 0, "name": 0, "kept": 0, "past": 0}
     for pk, name in sorted(_respondent_keys(data_dir).items()):
         if pk in prev_people:
             folder = site.by_slug(prev_people[pk].get("sswPeopleSlug"))
@@ -215,6 +234,9 @@ def fetch_roster(data_dir, opener=urllib.request.urlopen, now=None):
             matched["name"] += 1
         if found:
             people[pk] = site.entry(found)
+        elif site.past_staff_entry(name):
+            people[pk] = site.past_staff_entry(name)
+            matched["past"] += 1
 
     doc = {"version": 1,
            "fetchedAt": now() if now else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -223,5 +245,5 @@ def fetch_roster(data_dir, opener=urllib.request.urlopen, now=None):
     tmp.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
     log(f"roster: {len(people)} people ({matched['email']} by email, {matched['name']} by name, "
-        f"{matched['kept']} kept from the last roster)")
+        f"{matched['kept']} kept from the last roster, {matched['past']} past staff by profile folder)")
     return doc

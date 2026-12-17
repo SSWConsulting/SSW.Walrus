@@ -1,6 +1,10 @@
-import { avatar, escapeHtml, noHistoryPage } from '../views.js';
+import { avatar, escapeHtml, noHistoryPage, pager, paginate } from '../views.js';
 import { readingDb, segmentMatcher } from './stub.js';
 import { answersOf, barList, dmy, notFound, page, ratingDistribution } from './compare.js';
+
+// Rules on one page of /rules, and rated weeks on one page of a rule.
+export const RULES_PER_PAGE = 24;
+export const RULE_WEEKS_PER_PAGE = 10;
 
 // /rules              every SSW rule the team has rated, with how many weeks and its latest mean rating
 // /rules/{ruleSlug}   one rule: each week's rating distribution and that week's comments on it
@@ -53,9 +57,10 @@ function ratedRules(db) {
   return [...rules.values()];
 }
 
-function indexPage(db, user) {
+function indexPage(db, user, url) {
   const rules = ratedRules(db);
-  const cards = rules.map((rule) => {
+  const paged = paginate(rules, url, RULES_PER_PAGE);
+  const cards = paged.items.map((rule) => {
     const latest = rule.ratings[0];
     const weeks = new Set(rule.ratings.map((r) => r.week_id)).size;
     const d = ratingDistribution(answersOf(db, latest.week_id, latest.qid));
@@ -66,7 +71,7 @@ function indexPage(db, user) {
   }).join('');
   const body = `<h1>Rules</h1>
 <p class="lead">Every SSW rule the team has rated in a Chewing the Fat, most recently rated first.</p>
-${rules.length ? `<div class="grid">${cards}</div>` : '<p class="card muted">No rule has been rated yet.</p>'}`;
+${rules.length ? `<div class="grid">${cards}</div>${pager(paged, url, 'rules')}` : '<p class="card muted">No rule has been rated yet.</p>'}`;
   return page('Rules', body, user, 'rules');
 }
 
@@ -82,11 +87,13 @@ function commentsFor(db, weekId, slug, weekRuleUrl) {
     .filter((c) => questionRuleSlugs(c, weekRuleUrl).includes(slug) && !FILLER.test(c.value_text.trim()));
 }
 
-function rulePage(db, user, slug) {
+function rulePage(db, user, slug, url) {
   const rule = ratedRules(db).find((r) => r.slug === String(slug).toLowerCase());
   if (!rule) return notFound('Rule not found', 'No rated rule matches that address.', user, 'rules');
 
-  const sections = rule.ratings.map((r) => {
+  // Paged by week: a week with two ratings of this rule stays on one page.
+  const paged = paginate([...new Set(rule.ratings.map((r) => r.week_id))], url, RULE_WEEKS_PER_PAGE);
+  const sections = rule.ratings.filter((r) => paged.items.includes(r.week_id)).map((r) => {
     const d = ratingDistribution(answersOf(db, r.week_id, r.qid));
     const comments = commentsFor(db, r.week_id, rule.slug, r.week_rule_url);
     const topic = r.dashboard_slug ? `<a href="/${encodeURIComponent(r.dashboard_slug)}/">${escapeHtml(r.topic)}</a>` : escapeHtml(r.topic);
@@ -107,15 +114,15 @@ function rulePage(db, user, slug) {
   const body = `<nav class="subnav"><a href="/rules">All rules</a></nav>
 <h1>${escapeHtml(rule.title)}</h1>
 <p class="lead">Every week the team rated this rule, newest first. Scores are out of 5. ${link}</p>
-<div class="stack">${sections}</div>`;
+<div class="stack">${sections}</div>${pager(paged, url, 'weeks')}`;
   return page(`Rule · ${rule.title}`, body, user, 'rules');
 }
 
 export const routes = [{
   name: 'rules',
   match: segmentMatcher('rules', 'ruleSlug'),
-  async handle({ user, db, params }) {
+  async handle({ user, db, params, url }) {
     if (!db) return { status: 200, html: noHistoryPage(user) };
-    return readingDb('rules', user, () => (params.ruleSlug ? rulePage(db, user, params.ruleSlug) : indexPage(db, user)));
+    return readingDb('rules', user, () => (params.ruleSlug ? rulePage(db, user, params.ruleSlug, url) : indexPage(db, user, url)));
   },
 }];

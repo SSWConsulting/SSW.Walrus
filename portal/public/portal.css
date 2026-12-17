@@ -58,3 +58,11 @@ h1 { font-size: 28px; margin: 0 0 8px; }
 .sections a { color: var(--muted); text-decoration: none; font-weight: 500; }
 .sections a[aria-current="page"], .sections a:hover { color: var(--primary); }
 @media (max-width: 720px) { .topbar { flex-wrap: wrap; } .sections { order: 3; width: 100%; margin: 4px 0 0; overflow-x: auto; } .account span { display: none; } }
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 24px 0 0; font-size: 14px; }
+.pager ol { display: flex; flex-wrap: wrap; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.pager a, .pager .off { display: inline-block; min-width: 36px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--charcoal); text-align: center; text-decoration: none; }
+.pager a:hover { border-color: var(--primary); color: var(--primary); }
+.pager a[aria-current="page"] { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.pager .off { color: var(--muted); background: transparent; }
+.pager .gap { padding: 6px 2px; color: var(--muted); }
+.pager-count { margin-left: auto; }

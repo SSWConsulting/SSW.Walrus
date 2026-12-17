@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { auDate, avatar, escapeHtml, noHistoryPage, shell } from '../views.js';
+import { auDate, avatar, escapeHtml, noHistoryPage, pager, paginate, shell } from '../views.js';
 import { segmentMatcher } from './stub.js';
 
 // /people — everyone who has answered a CTF, the signed-in person first; /people/{nameSlug} — one
@@ -15,6 +15,26 @@ const MIN_SHARED = 3;
 // walrus.db's person_key for an email: sha256(lower(trim(email))). The signed-in person is found by it.
 export const personKey = (email) => createHash('sha256').update(String(email ?? '').trim().toLowerCase()).digest('hex');
 const firstName = (name) => String(name || '').replace(/\s*\[[^\]]*\]/g, '').trim().split(/\s+/)[0] || '';
+
+// Cards on one page of /people.
+export const PEOPLE_PER_PAGE = 48;
+// Weeks missed and blocker weeks shown on a person's page before "Show more".
+const LIST_STEP = 10;
+
+// How many of a person's list to show: ?{param}=N, in steps of LIST_STEP, LIST_STEP at first.
+function shownCount(url, param) {
+  const n = Number(url?.searchParams.get(param));
+  return Number.isInteger(n) && n > LIST_STEP ? Math.min(n, 10000) : LIST_STEP;
+}
+
+// "Show 10 more" for one list on a person's page. The other lists and the answer filters keep their state.
+function showMore(url, param, shown, total, noun, hash) {
+  if (shown >= total) return '';
+  const params = new URLSearchParams(url?.search || '');
+  params.set(param, String(shown + LIST_STEP));
+  return `<p class="show-more"><a class="button" href="${escapeHtml(`${url?.pathname || ''}?${params}#${hash}`)}">Show ${Math.min(LIST_STEP, total - shown)} more</a>`
+    + ` <span class="muted small">${shown} of ${total} ${escapeHtml(noun)} shown</span></p>`;
+}
 
 const STYLES = { styles: ['portal-pages', 'people'], active: 'people', wide: true };
 
@@ -63,7 +83,7 @@ function personCard(p, you = false) {
     + `<span class="muted small">${escapeHtml(plural(p.weeks_answered, 'week answered', 'weeks answered'))}</span></span></a>`;
 }
 
-function indexPage(people, user, q, showAlumni = false) {
+function indexPage(people, user, q, showAlumni = false, url = null) {
   const mine = personKey(user?.email);
   const needle = fold(q);
   const found = needle
@@ -73,7 +93,10 @@ function indexPage(people, user, q, showAlumni = false) {
   const me = found.find((p) => p.person_key === mine);
   const alumniCount = found.filter((p) => isAlumnus(p) && p !== me).length;
   const shown = showAlumni ? found : found.filter((p) => !isAlumnus(p) || p === me);
-  const cards = (me ? [personCard(me, true)] : []).concat(shown.filter((p) => p !== me).map((p) => personCard(p))).join('');
+  // Your own card leads page 1.
+  const ordered = me ? [me, ...shown.filter((p) => p !== me)] : shown;
+  const paged = paginate(ordered, url, PEOPLE_PER_PAGE);
+  const cards = paged.items.map((p) => personCard(p, p === me)).join('');
   // An unticked box sends nothing, so the hidden "show" comes first and a ticked box's "hide" overrides it.
   const alumniBox = people.some(isAlumnus)
     ? `<input type="hidden" name="alumni" value="show"><label class="search-check"><input type="checkbox" name="alumni" value="hide" data-autosubmit${showAlumni ? '' : ' checked'}> Hide alumni${alumniCount ? ` (${alumniCount})` : ''}</label>`
@@ -85,7 +108,7 @@ function indexPage(people, user, q, showAlumni = false) {
   const empty = needle ? '<p class="muted">Nobody matches that search.</p>' : '<p class="muted">Nobody yet.</p>';
   return shell('People',
     `<h1>People</h1><p class="lead">Everyone who has answered a Chewing the Fat. Open a person to see their answers week by week.</p>`
-    + search + (note ? `<p class="muted small search-note">${note}</p>` : '') + (shown.length ? `<div class="grid people-grid">${cards}</div>` : empty),
+    + search + (note ? `<p class="muted small search-note">${note}</p>` : '') + (shown.length ? `<div class="grid people-grid">${cards}</div>${pager(paged, url, 'people')}` : empty),
     user, STYLES);
 }
 
@@ -106,11 +129,14 @@ export const qnum = (n) => (n ? `Q${n}` : '');
 // How many weeks the answers section shows before "Show more".
 const WEEKS_PAGE = 10;
 
-// The filters on the answers section, read from the page URL: q, year, written, show.
+// The filters on the answers section, read from the page URL: q, year, written, show. `lists` holds how
+// far Weeks missed and Blocker history are open, so the answers controls do not close them.
 export function answerFilters(url) {
   const p = url?.searchParams;
   const show = Number.parseInt(p?.get('show') || '', 10);
+  const lists = ['missed', 'blocked'].filter((k) => shownCount(url, k) > LIST_STEP).map((k) => [k, String(shownCount(url, k))]);
   return {
+    lists,
     q: (p?.get('q') || '').trim().slice(0, 100),
     year: /^\d{4}$/.test(p?.get('year') || '') ? p.get('year') : '',
     written: p?.get('written') === '1',
@@ -119,8 +145,8 @@ export function answerFilters(url) {
 }
 
 // The person page URL for a set of filters. It opens at the answers section.
-function answersHref(slug, { q = '', year = '', written = false, show = WEEKS_PAGE } = {}) {
-  const params = new URLSearchParams();
+function answersHref(slug, { q = '', year = '', written = false, show = WEEKS_PAGE, lists = [] } = {}) {
+  const params = new URLSearchParams(lists);
   if (q) params.set('q', q);
   if (year) params.set('year', year);
   if (written) params.set('written', '1');
@@ -158,7 +184,7 @@ function answersSection(rows, slug, filters, skipWeek = null) {
   const found = all.map((w) => filterWeek(w, needle, written)).filter(Boolean);
   const weeks = year ? found.filter((w) => yearOf(w) === year) : found;
   const shown = weeks.slice(0, show);
-  const current = { q, year, written, show };
+  const current = { q, year, written, show, lists: filters.lists || [] };
 
   const cards = shown.map((w) => {
     const link = w.dashboard_slug ? `<a href="${dashboardHref(w.dashboard_slug)}">Open the dashboard</a>` : '';
@@ -179,13 +205,14 @@ function answersSection(rows, slug, filters, skipWeek = null) {
   const search = `<form class="search" method="get" action="${escapeHtml(personHref(slug))}#answers" role="search">`
     + `<input type="search" name="q" value="${escapeHtml(q)}" placeholder="Search topics, questions and answers" aria-label="Search answers">`
     + (year ? `<input type="hidden" name="year" value="${escapeHtml(year)}">` : '')
+    + current.lists.map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtml(v)}">`).join('')
     + `<label class="search-check"><input type="checkbox" name="written" value="1" data-autosubmit${written ? ' checked' : ''}> Written answers only</label>`
     + '<button type="submit">Search</button></form>';
   const filtered = Boolean(needle || written || year);
   const note = filtered
     ? `<p class="muted small search-note">${escapeHtml(plural(weeks.length, 'week', 'weeks'))}`
       + `${q ? ` matching &ldquo;${escapeHtml(q)}&rdquo;` : ''}${written ? ' with a written answer' : ''}${year ? ` in ${escapeHtml(year)}` : ''}`
-      + ` · <a href="${escapeHtml(answersHref(slug))}">Show all</a></p>`
+      + ` · <a href="${escapeHtml(answersHref(slug, { lists: current.lists }))}">Show all</a></p>`
     : '';
   const more = weeks.length > shown.length
     ? `<p class="show-more"><a class="button" href="${escapeHtml(answersHref(slug, { ...current, show: show + WEEKS_PAGE }))}">`
@@ -202,9 +229,10 @@ const SEVERITY = {
   low: ['About an hour', ''],
 };
 
-function blockersSection(rows) {
+function blockersSection(rows, url = null) {
   if (!rows.length) return '';
-  const cards = rows.map((b) => {
+  const show = shownCount(url, 'blocked');
+  const cards = rows.slice(0, show).map((b) => {
     const where = `<span><strong>${escapeHtml(b.topic)}</strong> <span class="muted">${escapeHtml(surveyDay(b.survey_date))}</span></span>`;
     if (b.needs_review) {
       return `<article class="card blocker"><header>${where}<span class="tag">Typed their own answer</span></header>`
@@ -217,7 +245,7 @@ function blockersSection(rows) {
       + (b.detail ? `<blockquote class="quote">${escapeHtml(b.detail)}</blockquote>` : '')
       + '</article>';
   }).join('');
-  return `<section class="person-section"><h2>Blocker history</h2><p class="lead muted">From each week's "Are you blocked?" question, newest first. Answers typed into "Other" are shown as written and not counted as blocked.</p><div class="stack">${cards}</div></section>`;
+  return `<section class="person-section" id="blockers"><h2>Blocker history</h2><p class="lead muted">From each week's "Are you blocked?" question, newest first. Answers typed into "Other" are shown as written and not counted as blocked.</p><div class="stack">${cards}</div>${showMore(url, 'blocked', Math.min(show, rows.length), rows.length, 'weeks', 'blockers')}</section>`;
 }
 
 const twinCard = (t) => `<a class="card twin person-link" href="${personHref(t.name_slug)}">${avatar(t.display_name, t.photo_url, 48)}`
@@ -302,16 +330,17 @@ function attendance(weeks, answered) {
   return { since, missed: since.filter((w) => !answered.has(w.week_id)), streak };
 }
 
-function missedSection(missed, since, who) {
+function missedSection(missed, since, who, url = null) {
   if (!since.length) return '';
   const total = plural(since.length, 'CTF', 'CTFs');
   if (!missed.length) {
     return `<section class="person-section"><h2>Weeks missed</h2><p class="lead">None. ${escapeHtml(who.subject)} answered all ${escapeHtml(total)} since ${escapeHtml(who.possessive)} first one.</p></section>`;
   }
-  const items = missed.map((w) => `<li class="card moment"><span>${w.dashboard_slug ? `<a href="${dashboardHref(w.dashboard_slug)}">${escapeHtml(w.topic)}</a>` : escapeHtml(w.topic)}</span>`
+  const show = shownCount(url, 'missed');
+  const items = missed.slice(0, show).map((w) => `<li class="card moment"><span>${w.dashboard_slug ? `<a href="${dashboardHref(w.dashboard_slug)}">${escapeHtml(w.topic)}</a>` : escapeHtml(w.topic)}</span>`
     + `<span class="muted small">${escapeHtml(surveyDay(w.survey_date))}</span></li>`).join('');
-  return `<section class="person-section"><h2>Weeks missed</h2><p class="lead muted">${escapeHtml(missed.length)} of ${escapeHtml(total)} since ${escapeHtml(who.possessive)} first one, newest first.</p>`
-    + `<ul class="stack answers-list">${items}</ul></section>`;
+  return `<section class="person-section" id="missed"><h2>Weeks missed</h2><p class="lead muted">${escapeHtml(missed.length)} of ${escapeHtml(total)} since ${escapeHtml(who.possessive)} first one, newest first.</p>`
+    + `<ul class="stack answers-list">${items}</ul>${showMore(url, 'missed', Math.min(show, missed.length), missed.length, 'weeks', 'missed')}</section>`;
 }
 
 export function contrarianSection(stats, weeks, questions, { whose = 'their', heading = 'Answers differently from most of the team' } = {}) {
@@ -334,7 +363,8 @@ export function contrarianSection(stats, weeks, questions, { whose = 'their', he
     + '</section>';
 }
 
-function personPage(db, person, user, filters = answerFilters()) {
+function personPage(db, person, user, url = null) {
+  const filters = answerFilters(url);
   const key = person.person_key;
   const answers = db.prepare(`SELECT a.week_id, a.qid, a.value_num, a.value_text, a.options_json,
       q.number, q.type, q.summary, q.text, w.topic, w.survey_date, w.dashboard_slug
@@ -379,8 +409,8 @@ function personPage(db, person, user, filters = answerFilters()) {
     + (allWeeks.length && since.length ? latestSection(db, allWeeks[0], key, who) : '')
     + twinsSection(twins, least, you)
     + contrarianSection(contrarian, weeks, questions, you ? { whose: 'your', heading: 'Where you went against the team' } : {})
-    + missedSection(missed, since, who)
-    + blockersSection(blockers) + answersSection(answers, person.name_slug, filters, allWeeks.length && answered.has(allWeeks[0].week_id) ? allWeeks[0].week_id : null),
+    + missedSection(missed, since, who, url)
+    + blockersSection(blockers, url) + answersSection(answers, person.name_slug, filters, allWeeks.length && answered.has(allWeeks[0].week_id) ? allWeeks[0].week_id : null),
     user, STYLES);
 }
 
@@ -412,10 +442,10 @@ function render(db, user, params, url) {
     const current = db.prepare('PRAGMA table_info(people)').all().some((c) => c.name === 'current') ? 'current' : 'NULL AS current';
     const people = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, weeks_answered, ${current}
       FROM people ORDER BY display_name COLLATE NOCASE, name_slug`).all();
-    return { status: 200, html: indexPage(people, user, q, showAlumni) };
+    return { status: 200, html: indexPage(people, user, q, showAlumni, url) };
   }
   const person = db.prepare(`SELECT person_key, display_name, name_slug, photo_url, office, role, job_title, ssw_people_slug, weeks_answered
     FROM people WHERE name_slug = ?`).get(params.nameSlug);
   if (!person) return { status: 404, html: notFound(user) };
-  return { status: 200, html: personPage(db, person, user, answerFilters(url)) };
+  return { status: 200, html: personPage(db, person, user, url) };
 }

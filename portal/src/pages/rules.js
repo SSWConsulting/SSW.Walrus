@@ -81,7 +81,11 @@ function indexPage(db, user, url) {
   const years = [...new Set(all.flatMap(yearsOf))].sort().reverse();
   const asked = url.searchParams.get('year') || '';
   const year = years.includes(asked) ? asked : '';
-  const rules = year ? found.filter((rule) => yearsOf(rule).includes(year)) : found;
+  // With a year chosen, the rule rated most recently within that year comes first.
+  const newestIn = (rule) => rule.ratings.find((r) => String(r.survey_date ?? '').startsWith(year))?.survey_date ?? '';
+  const rules = year
+    ? found.filter((rule) => yearsOf(rule).includes(year)).sort((a, b) => (newestIn(a) < newestIn(b)) - (newestIn(a) > newestIn(b)))
+    : found;
 
   const paged = paginate(rules, url, RULES_PER_PAGE);
   const cards = paged.items.map((rule) => {
@@ -92,7 +96,7 @@ function indexPage(db, user, url) {
     const d = ratingDistribution(answersOf(db, latest.week_id, latest.qid));
     return `<a class="card rule-card" href="/rules/${encodeURIComponent(rule.slug)}">
 <h2>${escapeHtml(rule.title)}</h2>
-<p class="muted small">Rated in ${weeks} ${weeks === 1 ? 'week' : 'weeks'}${year ? ` in ${year}` : ''} · latest ${dmy(latest.survey_date)}</p>
+<p class="muted small">Rated in ${weeks} ${weeks === 1 ? 'week' : 'weeks'}${year ? ` of ${year}` : ''} · latest ${dmy(latest.survey_date)}</p>
 <p class="rule-mean">${d.mean ? `${d.mean}<span class="muted"> / 5</span>` : '<span class="muted">No ratings</span>'}</p></a>`;
   }).join('');
 
@@ -163,7 +167,7 @@ function rulePage(db, user, slug, url) {
   const body = `<nav class="subnav"><a href="/rules">All rules</a></nav>
 <h1>${escapeHtml(rule.title)}</h1>
 <p class="lead">Every week the team rated this rule, newest first. Scores are out of 5. ${link}</p>
-${alumniComments ? alumniForm(url, show, { count: alumniComments }) : ''}
+${alumniComments ? alumniForm(url, show, { count: alumniComments, label: 'Hide alumni comments' }) : ''}
 <div class="stack">${sections}</div>${pager(paged, url, 'weeks')}`;
   return page(`Rule · ${rule.title}`, body, user, 'rules');
 }

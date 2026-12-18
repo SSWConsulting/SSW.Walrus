@@ -252,10 +252,11 @@ const twinCard = (t) => `<a class="card twin person-link" href="${personHref(t.n
 
 // twins: the top 3 at TWIN_MIN or more. least: the lowest agreement, when it is not one of them.
 // twinsHidden: there were twins at TWIN_MIN or more, all of them past staff.
-function twinsSection(twins, least, you, twinsHidden = false) {
+// leftOut: someone in twins or "least like" was left out because they have left SSW.
+function twinsSection(twins, least, you, twinsHidden = false, leftOut = false) {
   if (!twins.length && !least && !twinsHidden) return '';
   return `<section class="person-section" id="twins"><h2>Answers most like${you ? ' you' : ''}</h2>`
-    + `<p class="lead muted">Opinion twins: who most often gave the same answers on the structured questions ${you ? 'you' : 'they'} both answered. People who have left SSW are not listed.</p>`
+    + `<p class="lead muted">Opinion twins: who most often gave the same answers on the structured questions ${you ? 'you' : 'they'} both answered.${leftOut ? ' People who have left SSW are not listed.' : ''}</p>`
     + (twins.length ? `<div class="grid">${twins.map(twinCard).join('')}</div>`
       : twinsHidden ? '<p class="muted small">Every close match has left SSW.</p>'
       : '<p class="muted small">Nobody gave the same answers more than half the time.</p>')
@@ -414,7 +415,8 @@ function personPage(db, person, user, url = null) {
   return shell(person.display_name,
     `<nav class="subnav"><a href="/people">All people</a></nav>${head}`
     + (allWeeks.length && since.length ? latestSection(db, allWeeks[0], key, who) : '')
-    + twinsSection(twins, least, you, allTwins.length > 0 && twins.length === 0)
+    + twinsSection(twins, least, you, allTwins.length > 0 && twins.length === 0,
+      [...allTwins, ...allLowest].some((t) => alumni.has(t.other_key)))
     + contrarianSection(contrarian, weeks, questions, you ? { whose: 'your', heading: 'Where you went against the team' } : {})
     + missedSection(missed, since, who, url)
     + blockersSection(blockers, url) + answersSection(answers, person.name_slug, filters, allWeeks.length && answered.has(allWeeks[0].week_id) ? allWeeks[0].week_id : null),

@@ -133,7 +133,7 @@ test('rules index searches titles and topics, and filters by the year a rule was
   assert.match(cardsOf(y2025.html)[0], /href="\/rules\/ai-cli-tools"/);
   assert.match(y2025.html, /href="\/rules\?year=2025" aria-current="true"/);
   // The card's count, latest week and score are for 2025 only, not the 2026 week.
-  assert.match(cardsOf(y2025.html)[0], /Rated in 1 week in 2025 · latest 02\/05\/2025/);
+  assert.match(cardsOf(y2025.html)[0], /Rated in 1 week of 2025 · latest 02\/05\/2025/);
   assert.doesNotMatch(cardsOf(y2025.html)[0], /27\/11\/2026/);
   // A year that is not in the data shows every rule.
   assert.equal(cardsOf((await get('/rules?year=1999', db)).html).length, 2);
@@ -625,7 +625,7 @@ test('a rule page hides comments from alumni, but its rating bars still count ev
   const hidden = await get('/rules/dotnet-aspire', rulesDb());
   assert.doesNotMatch(hidden.html, /Mention the dashboard first\./);
   assert.match(hidden.html, /Only alumni commented on the rule that week\./);
-  assert.match(hidden.html, /checked> Hide alumni \(1\)/);
+  assert.match(hidden.html, /checked> Hide alumni comments \(1\)/);
   assert.match(hidden.html, /6 answered · Mean 3\.7/, 'Dan\'s rating stays in the week\'s numbers');
   const shown = await get('/rules/dotnet-aspire?alumni=show', rulesDb());
   assert.match(shown.html, /Mention the dashboard first\./);
@@ -645,7 +645,7 @@ test('a rule page counts alumni comments over every week, not only the weeks on 
   }
   for (const path of ['/rules/dotnet-aspire', '/rules/dotnet-aspire?page=2']) {
     const { html } = await get(path, db);
-    assert.match(html, /checked> Hide alumni \(1\)/, path);
+    assert.match(html, /checked> Hide alumni comments \(1\)/, path);
   }
   assert.doesNotMatch((await get('/rules/dotnet-aspire', db)).html, /Mention the dashboard first\./);
 });
@@ -687,4 +687,34 @@ test('insights has no alumni box when no alumni would appear on the page', async
     DELETE FROM answers WHERE person_key = 'pk_dan';`);
   assert.doesNotMatch((await get('/insights', db)).html, /alumni-filter/);
   assert.match((await get('/insights', fixtureDb())).html, /alumni-filter/);
+});
+
+test('rules for a chosen year are ordered by their newest rating in that year', async () => {
+  const db = fixtureDb();
+  // AI CLI tools: rated 2025-01-10 and 2026-11-27. Aspire: rated only 2025-12-05.
+  db.exec(`UPDATE weeks SET survey_date = '2025-01-10' WHERE week_id = '2026-05-02-ctf-ai-cli-tools';
+    UPDATE weeks SET survey_date = '2025-12-05' WHERE week_id = '2026-08-14-ctf-dotnet-aspire';`);
+  const cards = (await get('/rules?year=2025', db)).html.split('<a class="card rule-card"').slice(1);
+  assert.match(cards[0], /href="\/rules\/dotnet-aspire"/);
+  assert.match(cards[1], /href="\/rules\/ai-cli-tools"[\s\S]*latest 10\/01\/2025/);
+});
+
+test('insights says when every topic gap was raised by people who have left SSW', async () => {
+  const db = fixtureDb();
+  db.exec('DELETE FROM stats_topic_gaps');
+  db.prepare('INSERT INTO stats_topic_gaps VALUES (?, ?, ?, ?, ?)').run('Terminals', 2, 2, '[]',
+    JSON.stringify([['pk_dan', W1], ['pk_dan', W2], ['pk_chloe', W2]]));
+  const gaps = section((await get('/insights', db)).html, 'gaps');
+  assert.match(gaps, /Without the people who have left SSW, no subject has come up often enough\. <a href="\/insights\?alumni=show#gaps">Show alumni<\/a>/);
+  db.exec('DELETE FROM stats_topic_gaps');
+  assert.match(section((await get('/insights', db)).html, 'gaps'), /No subject has come up often enough yet\./);
+});
+
+test('the office lens says when everyone who answered has left SSW', async () => {
+  const db = fixtureDb();
+  db.exec(`DELETE FROM answers WHERE week_id = '${W3}' AND qid = 'q2' AND person_key <> 'pk_dan';
+    INSERT OR IGNORE INTO answers VALUES ('${W3}', 'q2', 'pk_dan', NULL, 'Claude Code', NULL);`);
+  const lens = section((await get(`/insights?qid=q2&week=${W3}&by=office`, db)).html, 'lenses');
+  assert.match(lens, /Everyone who answered this question has left SSW\./);
+  assert.doesNotMatch(lens, /Nobody answered this question/);
 });

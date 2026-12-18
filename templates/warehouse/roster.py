@@ -79,6 +79,11 @@ def _email_key(email):
     return hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()
 
 
+def _folder_key(name):
+    """A full name or profile folder, compared as a folder name: hyphens are spaces."""
+    return normalise_name(str(name or "").replace("-", " "))
+
+
 class _Site:
     """The CRM nodes, indexed by profile folder (e.g. "Alex-Jones")."""
 
@@ -94,6 +99,8 @@ class _Site:
         for n in nodes:
             norm = normalise_name(n.get("fullName"))
             self.name_counts[norm] = self.name_counts.get(norm, 0) + 1
+        # Full names in the form a folder name takes ("Mary-Jane Smith" -> "mary jane smith").
+        self.crm_folder_names = {_folder_key(n.get("fullName")) for n in nodes}
         self.node_by_folder = {}
         for n in nodes:
             folders = folders_by_id.get(n["id"])
@@ -113,19 +120,22 @@ class _Site:
             if pid in crm_ids:
                 continue
             for f in folders:
-                self.orphans.setdefault(normalise_name(f.replace("-", " ")), []).append(f)
+                self.orphans.setdefault(_folder_key(f), []).append(f)
 
     def past_staff_entry(self, name):
         """The entry for a respondent whose exact full name is one profile folder the CRM no longer
         lists, else None. None too when any CRM record has that full name: a current namesake may be
         them. The folder's page is gone (or redirects to alumni), so no slug is kept. The entry is
-        marked pastStaffByFolder so the next run works it out again and does not keep it."""
-        norm = normalise_name(name)
-        folders = self.orphans.get(norm) or []
-        if len(folders) != 1 or self.name_counts.get(norm):
+        marked pastStaffByFolder: the next run matches them again, so a CRM record found later wins.
+        With no match and no CRM namesake, the next run keeps it, even when the folder has gone."""
+        folders = self.orphans.get(_folder_key(name)) or []
+        if len(folders) != 1 or self.has_crm_namesake(name):
             return None
         return {"office": None, "role": "Unknown", "jobTitle": None,
                 "sswPeopleSlug": None, "current": False, "pastStaffByFolder": True}
+
+    def has_crm_namesake(self, name):
+        return _folder_key(name) in self.crm_folder_names
 
     def by_slug(self, slug):
         for f in self.folders:
@@ -211,7 +221,8 @@ def fetch_roster(data_dir, opener=urllib.request.urlopen, now=None):
     prev_people = (previous or {}).get("people") or {}
     people, matched = {}, {"email": 0, "name": 0, "kept": 0, "past": 0}
     for pk, name in sorted(_respondent_keys(data_dir).items()):
-        if pk in prev_people and not prev_people[pk].get("pastStaffByFolder"):
+        prev = prev_people.get(pk)
+        if prev and not prev.get("pastStaffByFolder"):
             folder = site.by_slug(prev_people[pk].get("sswPeopleSlug"))
             people[pk] = site.entry(folder) if folder else {**prev_people[pk], "current": False}
             matched["kept"] += 1
@@ -241,6 +252,10 @@ def fetch_roster(data_dir, opener=urllib.request.urlopen, now=None):
         elif site.past_staff_entry(name):
             people[pk] = site.past_staff_entry(name)
             matched["past"] += 1
+        elif prev and not site.has_crm_namesake(name):
+            # Past staff by folder last time, and the folder has gone since: still past staff.
+            people[pk] = prev
+            matched["kept"] += 1
 
     doc = {"version": 1,
            "fetchedAt": now() if now else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

@@ -561,4 +561,9 @@ test('person page says a close match has left SSW only when one did', async () =
   ({ html } = await get(peopleRoutes, '/people/ava-nguyen', { db }));
   assert.match(html, /Nobody gave the same answers more than half the time\./);
   assert.doesNotMatch(html, /Every close match has left SSW/);
+  // Nobody was left out, so the page does not say anyone was.
+  assert.doesNotMatch(html, /People who have left SSW are not listed/);
+  db.exec("INSERT INTO stats_twins VALUES ('pk_ava','pk_dan',20,0.9)");
+  ({ html } = await get(peopleRoutes, '/people/ava-nguyen', { db }));
+  assert.match(html, /People who have left SSW are not listed\./);
 });

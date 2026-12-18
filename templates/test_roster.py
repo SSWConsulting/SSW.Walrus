@@ -273,6 +273,24 @@ def test_past_staff_by_folder_is_worked_out_again_each_run():
     assert "pastStaffByFolder" not in doc["people"][gary]
 
 
+def test_past_staff_by_folder_is_kept_when_the_folder_goes():
+    # Last run made Gary past staff by folder. SSW.People has since deleted the folder too.
+    gary = key("gary@example.com")
+    entry = {"office": None, "role": "Unknown", "jobTitle": None, "sswPeopleSlug": None,
+             "current": False, "pastStaffByFolder": True}
+    doc, _ = fetch(data_dir([("Gary Kent", gary)], {"version": 1, "fetchedAt": "x", "people": {gary: entry}}))
+    assert doc["people"].get(gary) == entry, doc["people"].get(gary)
+
+
+def test_hyphenated_first_name_matches_its_profile_folder():
+    pages = site()
+    sq = pages[f"{BASE}/sq/d/{CRM_HASH}.json"]["data"]
+    sq["people"]["nodes"].append({"frontmatter": {"id": "id-mj"}, "parent": {"name": "Mary-Jane-Smith"}})
+    mj = key("mj@example.com")
+    doc, _ = fetch(data_dir([("Mary-Jane Smith", mj)]), pages)
+    assert doc["people"].get(mj, {}).get("pastStaffByFolder") is True, doc["people"].get(mj)
+
+
 def test_name_key_merged_into_email_key_is_not_looked_up_twice():
     beth = key("beth@example.com")
     root = data_dir([("Beth Jones", beth)])

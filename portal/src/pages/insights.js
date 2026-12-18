@@ -133,7 +133,7 @@ function findWeek(weeks, text) {
   }) || null;
 }
 
-function lenses(db, people, questions, url) {
+function lenses(db, people, questions, url, hidden = new Set()) {
   const available = availableLenses(people);
   if (!available.length) return '';
   const params = url.searchParams;
@@ -207,7 +207,8 @@ ${questionOptions ? `<label class="lens-question"><span>Question</span><select n
   } else if (!chosen) {
     result = emptyNote('Pick a question to see its answers split by office or role.');
   } else {
-    const answers = answersOf(db, chosen.week_id, chosen.qid).filter((a) => people.has(a.person_key));
+    const answered = answersOf(db, chosen.week_id, chosen.qid);
+    const answers = answered.filter((a) => people.has(a.person_key));
     const groups = new Map();
     for (const a of answers) {
       const value = people.get(a.person_key)[by];
@@ -235,7 +236,9 @@ ${d.base ? barList(d.rows) : nothingToCount}
     ].join('');
     result = `<p class="qtext">${questionRef(chosen)}</p>
 <p class="muted small">Each group's percentages are out of the people in that group who answered.${escapeHtml(note)}</p>
-${cols ? `<div class="compare-grid cols-${Math.min(ordered.length, 4)}">${cols}</div>` : emptyNote('Nobody answered this question.')}`;
+${cols ? `<div class="compare-grid cols-${Math.min(ordered.length, 4)}">${cols}</div>`
+      : answered.some((a) => hidden.has(a.person_key)) ? allLeftNote('Everyone who answered this question has left SSW.', url, 'lenses')
+      : emptyNote('Nobody answered this question.')}`;
   }
   return sectionHtml('lenses', 'Office & role',
     `Any question's answers split by office or by role, from SSW.People. Anyone without ${available.length > 1 ? 'an office or role' : `a${available[0] === 'office' ? 'n' : ''} ${available[0]}`} on SSW.People is under ${UNKNOWN}.`,
@@ -287,7 +290,7 @@ function insightsPage(db, user, url) {
   const questions = questionMap(db);
   const render = (hidden) => {
     const people = peopleMap(db, hidden);
-    const lensHtml = lenses(db, people, questions, url);
+    const lensHtml = lenses(db, people, questions, url, hidden);
     return {
       lensHtml,
       html: [contrarians(db, people, questions, hidden, url), twins(db, people, hidden, url), lensHtml,

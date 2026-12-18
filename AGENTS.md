@@ -1,5 +1,9 @@
 # Survey Digestor Development Guide
 
+These instructions are for agents that work on this repo. They do not go into the job image.
+
+The survey pipeline's own rules (what a run does, the chapter contract and the `consolidated.json` field names) are in [`.claude/skills/process-survey/survey-rules.md`](.claude/skills/process-survey/survey-rules.md). The prod job reads them through the `process-survey` skill. When you change the dashboard, the consolidation or the agents, read that file first and keep it in step with the code.
+
 ## What This System Does
 
 When a user provides a CSV/XLSX survey export, the system runs 4 specialized AI analysis agents in parallel, consolidates their outputs, generates a chaptered HTML dashboard (with an embedded narrated recap video), and deploys it behind the Walrus portal, which signs SSW staff in with SSW IdentityServer.
@@ -40,6 +44,7 @@ SSW.FatDigester9999/
 │   │   └── consolidator.md              # Harmonization, people profiles, dedup
 │   └── skills/                          # User-facing skill definitions
 │       ├── process-survey/SKILL.md      # PRIMARY — full pipeline
+│       ├── process-survey/survey-rules.md  # Runtime rules for every survey run
 │       └── list-surveys/SKILL.md        # Utility — list processed surveys
 ├── templates/
 │   ├── survey-dashboard.html            # SSW-branded dashboard template
@@ -49,8 +54,7 @@ SSW.FatDigester9999/
 │           ├── data.csv
 │           ├── analysis/                # Agent outputs (JSON)
 │           └── dashboard/              # Generated HTML
-├── CLAUDE.md                            # Claude instructions
-├── Agents.md                            # This file
+├── AGENTS.md                            # This file (dev agents only)
 ├── README.md                            # Public documentation
 └── package.json
 ```
@@ -172,5 +176,15 @@ surveys/{survey-name}/
 `templates/survey-dashboard.html` uses Tailwind CSS v4, Alpine.js (chapter navigation), Chart.js (stance radar), and SSW brand colors (Red `#CC4141`, Charcoal `#333333`).
 
 1. Add `{{NEW_PLACEHOLDER}}` in the template
-2. Document expected HTML structure in CLAUDE.md
+2. Document expected HTML structure in `.claude/skills/process-survey/survey-rules.md`
 3. Update dashboard generation logic to populate from `consolidated.json`
+
+## Pull Requests
+
+When creating a pull request, read `.github/pull_request_template.md` and use it as the PR body. `gh pr create --body` bypasses the template, so fill it in yourself:
+
+1. Keep every heading and bold label, in the template's order.
+2. Follow each `INSTRUCTIONS` comment, then replace it with your answer.
+3. Report only evidence and reviews that actually happened. Where something wasn't verified, say so.
+
+The body is ready when every section has an answer and no HTML comments remain.

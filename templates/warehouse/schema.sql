@@ -20,7 +20,7 @@ CREATE TABLE questions (week_id TEXT NOT NULL, qid TEXT NOT NULL, number INTEGER
   PRIMARY KEY (week_id, qid));
 -- na_options_json: the choice options that mean "not applicable" (e.g. "I'm not a dev"), copied from
 -- consolidated.json questionBreakdown[].naOptions. Percentages leave these answers out of the base,
--- exactly as the dashboards do (CLAUDE.md), so a history number matches that week's own dashboard.
+-- exactly as the dashboards do (survey-rules.md), so a history number matches that week's own dashboard.
 
 -- person_key = sha256(lower(trim(email))) hex, or 'name:' + normalised name when an export has
 -- no email. Never an email address. office/role/job_title come from the SSW.People roster.

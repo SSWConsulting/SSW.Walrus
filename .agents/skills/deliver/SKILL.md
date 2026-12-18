@@ -24,7 +24,7 @@ review (steps 4 and 5) are the only gates, so do not skip them.
 | What the deploy ships | The processor image (ACR), the Bicep, the portal code, and a re-render of every stored dashboard with the new `templates/build-dashboard.py`. |
 | What the deploy does **not** ship | A new `walrus.db`. The People, Rules and Insights pages read it. See "Changes to walrus.db" below. |
 | Live site | https://sswwalrus.com, behind SSW sign-in. Open it in the `SSW` profile of the `browser` CLI. |
-| Rules for the code | `CLAUDE.md` (the dashboard contract), `docs/how-it-works.md`, and the code comments rule in `~/.agents/AGENTS.md`. |
+| Rules for the code | `.claude/skills/process-survey/survey-rules.md` (the dashboard contract), `docs/how-it-works.md`, and the code comments rule in `~/.agents/AGENTS.md`. |
 
 ## Workflow
 

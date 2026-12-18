@@ -19,11 +19,108 @@ The card markup matches the patterns documented inline in the template
 import base64
 import copy
 import datetime
+import hashlib
 import html
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TAILWIND_CLI = os.path.join(HERE, "..", "node_modules", "tailwindcss", "lib", "cli.js")
+TAILWIND_CONFIG = os.path.join(HERE, "tailwind.config.js")
+# The compiled CSS is cached beside the CLI, never in the shared temp dir, where another user
+# on the machine could plant a file under the same predictable name.
+TAILWIND_CACHE_DIR = os.path.join(HERE, "..", "node_modules", ".cache", "walrus-tailwind")
+# Every class on a dashboard is written in one of these files, so scanning them gives
+# the same CSS for every week: it is compiled once and cached, not once per dashboard.
+# Survey text is never scanned, so an answer can never add a rule to the page.
+TAILWIND_SOURCES = [
+    os.path.join(HERE, "survey-dashboard.html"),
+    os.path.abspath(__file__),
+    os.path.join(HERE, "assets", "walrus-history.js"),
+]
+TAILWIND_INPUT = "@tailwind base;\n@tailwind components;\n@tailwind utilities;\n"
+# Only when the Tailwind CLI is missing (npm install not run): the browser builds the CSS.
+TAILWIND_PLAY_CDN = '<script src="https://cdn.tailwindcss.com"></script>'
+
+
+def _tailwind_cache_path():
+    """A cache file named by everything the CSS depends on."""
+    h = hashlib.sha256()
+    for p in [TAILWIND_CONFIG, os.path.join(os.path.dirname(TAILWIND_CLI), "..", "package.json")] + TAILWIND_SOURCES:
+        with open(p, "rb") as f:
+            h.update(f.read())
+    return os.path.join(TAILWIND_CACHE_DIR, f"{h.hexdigest()[:16]}.css")
+
+
+def compile_tailwind():
+    """The dashboard's Tailwind CSS, minified, or None when the CLI or node is missing."""
+    node = shutil.which("node")
+    if not node or not os.path.isfile(TAILWIND_CLI):
+        return None
+    try:
+        cache = _tailwind_cache_path()
+        if os.path.isfile(cache):
+            with open(cache, encoding="utf-8") as f:
+                return f.read()
+        with tempfile.TemporaryDirectory() as work:
+            src, out = os.path.join(work, "in.css"), os.path.join(work, "out.css")
+            with open(src, "w", encoding="utf-8") as f:
+                f.write(TAILWIND_INPUT)
+            subprocess.run(
+                [node, TAILWIND_CLI, "-c", TAILWIND_CONFIG, "-i", src, "-o", out, "--minify",
+                 "--content", ",".join(TAILWIND_SOURCES)],
+                check=True, capture_output=True, timeout=120,
+            )
+            with open(out, encoding="utf-8") as f:
+                css = f.read()
+        # Written whole and then renamed, so a parallel render never reads half a file.
+        # A cache that can't be written costs the next render a compile, nothing more.
+        tmp = f"{cache}.{os.getpid()}"
+        try:
+            os.makedirs(TAILWIND_CACHE_DIR, exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(css)
+            os.replace(tmp, cache)
+            # One file per renderer version: an older version's CSS is never read again.
+            for name in os.listdir(TAILWIND_CACHE_DIR):
+                path = os.path.join(TAILWIND_CACHE_DIR, name)
+                if name.endswith(".css") and path != cache:
+                    try:
+                        os.remove(path)
+                    except FileNotFoundError:
+                        pass  # another render removed it first
+        except OSError as err:
+            sys.stderr.write(f"[build-dashboard] Tailwind CSS not cached: {err}\n")
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        return css
+    except (OSError, subprocess.SubprocessError) as err:
+        detail = getattr(err, "stderr", b"") or b""
+        sys.stderr.write(f"[build-dashboard] Tailwind compile failed: {err} {detail.decode(errors='replace')[:500]}\n")
+        return None
+
+
+def tailwind_block():
+    """The page's Tailwind: a <style> of compiled CSS, or the Play CDN when it can't be compiled."""
+    css = compile_tailwind()
+    if css is not None:
+        # "</" could end the <style> early.
+        return "<style>" + css.replace("</", "<\\/") + "</style>"
+    sys.stderr.write(
+        "[build-dashboard] WARNING: Tailwind CLI not found (run `npm install` at the repo root) — "
+        "falling back to the Play CDN, which builds the CSS in the browser and loads slowly.\n"
+    )
+    with open(TAILWIND_CONFIG, encoding="utf-8") as f:
+        config = f.read()
+    # In a function, so `module` never becomes a global: Chart.js's UMD wrapper would see it and
+    # export itself to it instead of to window.Chart.
+    return (TAILWIND_PLAY_CDN + "<script>(function () { var module = {};\n" + config
+            + "\ntailwind.config = module.exports; })();</script>")
 
 
 def inline_svg(name):
@@ -1041,7 +1138,7 @@ def render_chart_scripts(consolidated):
     return f"""
         const _radarEl = document.getElementById('emotionalRadarChart');
         const _radarData = {json.dumps(radar_values)};
-        if (_radarEl && _radarData.some(v => v > 0)) {{
+        if (_radarEl && window.Chart && _radarData.some(v => v > 0)) {{
             new Chart(_radarEl, {{
                 type: 'radar',
                 data: {{
@@ -1101,10 +1198,12 @@ def chapters_present(c):
 
 def _nav_button(cid, label, number=None):
     num = f'<span class="ds-navnum">{number}</span>' if number else ""
+    # The plain class and the icon's own size hold before Alpine runs. Alpine is the last
+    # script to start, and an <svg> with neither fills the whole sidebar until then.
     return (
-        f'<button @click="go(\'{cid}\')" '
-        f':class="activeTab === \'{cid}\' ? \'ds-navitem ds-navitem--active\' : \'ds-navitem\'">'
-        f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">{_ICONS[cid]}</svg>'
+        f'<button @click="go(\'{cid}\')" class="ds-navitem" '
+        f':class="{{ \'ds-navitem--active\': activeTab === \'{cid}\' }}">'
+        f'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">{_ICONS[cid]}</svg>'
         f'{num}<span>{esc(label)}</span></button>'
     )
 
@@ -1133,8 +1232,11 @@ def render_chapter_tabs(present, extras):
     """Mobile tab row (the sidebar is hidden below lg)."""
     return "".join(
         f'<button @click="go(\'{cid}\')" '
-        f':class="activeTab === \'{cid}\' ? \'bg-ssw-red text-white\' : \'bg-white text-ssw-charcoal border border-ssw-gray-200\'" '
-        f'class="px-3 py-1.5 rounded-ds-sm text-sm font-semibold whitespace-nowrap">{esc(label)}</button>'
+        # The plain look is in the HTML, so the row is drawn right before Alpine starts.
+        # Alpine adds only the active state; "!" makes it win over bg-white in any CSS order.
+        f':class="{{ \'!bg-ssw-red !text-white !border-ssw-red\': activeTab === \'{cid}\' }}" '
+        f'class="px-3 py-1.5 rounded-ds-sm text-sm font-semibold whitespace-nowrap '
+        f'bg-white text-ssw-charcoal border border-ssw-gray-200">{esc(label)}</button>'
         for cid, label in [(c, CHAPTER_NAMES[c]) for c in present] + extras
     )
 
@@ -1651,6 +1753,7 @@ def main():
         "{{CHART_SCRIPTS}}": render_chart_scripts(c),
         "{{HISTORY_SCRIPT}}": history_script(),
         "{{GENERATED_AT}}": esc(f"Generated from {meta.get('responseCount', 0)} responses"),
+        "{{TAILWIND}}": tailwind_block(),
     }
 
     # One pass over the TEMPLATE's placeholders: text inside the inserted

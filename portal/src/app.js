@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
+import { createGzip, gzipSync } from 'node:zlib';
 import { blobName, isSswStaff, normalizedEmail, safeReturnTo } from './config.js';
 import { seal, unseal } from './session.js';
 import { matchRoute } from './pages/index.js';
@@ -50,9 +51,20 @@ function readCookies(req) {
   return jar;
 }
 
+// Text compresses to a fraction of its size; a dashboard is 200 KB to 1 MB of HTML. Images and
+// video are compressed already, and a range of a gzipped body would not be a range of the file.
+const COMPRESSIBLE = /^(text\/|application\/(json|javascript)|image\/svg\+xml)/;
+const acceptsGzip = (req) => /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+
 function send(req, res, status, type, body, headers = {}) {
-  res.writeHead(status, { 'Content-Type': type, ...headers });
-  res.end(req.method === 'HEAD' ? undefined : body);
+  // A page smaller than one packet gains nothing from gzip.
+  const zip = COMPRESSIBLE.test(type) && body != null && Buffer.byteLength(body) >= 1024;
+  if (zip && acceptsGzip(req)) {
+    res.writeHead(status, { 'Content-Type': type, ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+    return res.end(req.method === 'HEAD' ? undefined : gzipSync(body));
+  }
+  res.writeHead(status, { 'Content-Type': type, ...headers, ...(zip ? { Vary: 'Accept-Encoding' } : {}) });
+  return res.end(req.method === 'HEAD' ? undefined : body);
 }
 
 const html = (req, res, status, body) => send(req, res, status, 'text/html; charset=utf-8', body);
@@ -98,9 +110,11 @@ export function createHandler({ config, auth, reports, warehouse = null, logger 
     }
     const size = props.contentLength;
     const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
+    const type = props.contentType && props.contentType !== 'application/octet-stream' ? props.contentType : (TYPES[ext] || 'application/octet-stream');
+    const compressible = COMPRESSIBLE.test(type);
     const headers = {
-      'Content-Type': props.contentType && props.contentType !== 'application/octet-stream' ? props.contentType : (TYPES[ext] || 'application/octet-stream'),
-      'Accept-Ranges': 'bytes',
+      'Content-Type': type,
+      ...(compressible ? { Vary: 'Accept-Encoding' } : { 'Accept-Ranges': 'bytes' }),
       ETag: props.etag,
       'Last-Modified': props.lastModified.toUTCString(),
       // Revalidate every time so a re-deployed dashboard shows at once; private keeps shared caches out.
@@ -111,7 +125,13 @@ export function createHandler({ config, auth, reports, warehouse = null, logger 
       res.writeHead(304, headers);
       return res.end();
     }
-    const range = parseRange(req.headers.range, size);
+    if (compressible && acceptsGzip(req)) {
+      res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip' });
+      if (req.method === 'HEAD' || size === 0) return res.end();
+      const download = await blob.download(0, size);
+      return pipeline(download.readableStreamBody, createGzip(), res);
+    }
+    const range = compressible ? null : parseRange(req.headers.range, size);
     if (range === 'unsatisfiable') {
       res.writeHead(416, { 'Content-Range': `bytes */${size}` });
       return res.end();

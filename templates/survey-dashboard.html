@@ -8,9 +8,8 @@
     <meta name="walrus-survey" content="{{SURVEY_NAME}}" />
     <meta name="walrus-date" content="{{DATE}}" />
     <link rel="icon" type="image/svg+xml" href="{{WALRUS_LOGO}}" />
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Pinned versions: jsDelivr caches a pinned file for a year, and nothing resolves a version range first. -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.6/dist/cdn.min.js" integrity="sha384-xIMl+lkjsDN8G/RIDBscY4bn6EwDgUiYfxXAt02gtaARqjJCvekwd9j1fMnY6n5x" crossorigin="anonymous"></script>
     <!-- SSW Design System fonts: Inter (sans) + IBM Plex Mono (data) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -63,54 +62,6 @@
                     this.reveal('open-question', key);
                 }
             };
-        }
-    </script>
-    <script>
-        // Tailwind config aligned to the SSW Design System tokens
-        // (values from @sswconsulting/design-system). ssw-* scales kept for the
-        // generated content, brand reds nudged to the DS primary #CD4242.
-        tailwind.config = {
-            theme: {
-                extend: {
-                    colors: {
-                        // DS semantic tokens
-                        primary: { DEFAULT: '#CD4242', foreground: '#FFFFFF' },
-                        secondary: { DEFAULT: '#333333', foreground: '#FFFFFF' },
-                        success: '#067957',
-                        warning: '#8F6C19',
-                        destructive: '#DC2828',
-                        info: '#4E19A9',
-                        // SSW Primary Red (DS primary #CD4242)
-                        'ssw-red': {
-                            DEFAULT: '#CD4242',
-                            50: '#FCE9E9', 100: '#F8D4D4', 200: '#F1A9A9', 300: '#E97D7D',
-                            400: '#E25252', 500: '#CD4242', 600: '#A33636', 700: '#7A2828',
-                            800: '#521B1B', 900: '#290D0D'
-                        },
-                        // SSW Charcoal (DS secondary #333333)
-                        'ssw-charcoal': {
-                            DEFAULT: '#333333',
-                            50: '#F5F5F5', 100: '#E8E8E8', 200: '#D1D1D1', 300: '#B0B0B0',
-                            400: '#888888', 500: '#666666', 600: '#4D4D4D', 700: '#333333',
-                            800: '#1A1A1A', 900: '#0D0D0D'
-                        },
-                        'ssw-gray': {
-                            50: '#FAFAFA', 100: '#F4F4F5', 200: '#E4E4E7', 300: '#D4D4D8',
-                            400: '#A1A1AA', 500: '#71717A', 600: '#52525B', 700: '#3F3F46',
-                            800: '#27272A', 900: '#18181B'
-                        }
-                    },
-                    fontFamily: {
-                        'sans': ['Inter', 'Helvetica Neue', 'Helvetica', 'sans-serif'],
-                        'mono': ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
-                    },
-                    borderRadius: { 'ds': '8px', 'ds-sm': '4px' },
-                    boxShadow: {
-                        'ds-raised': '0px 2px 4px 0px #00000014, 0px 4px 8px 0px #0000000a',
-                        'ds-overlay': '0px 8px 8px 0px #0000000a, 0px 20px 24px 0px #00000014',
-                    }
-                }
-            }
         }
     </script>
     <style>
@@ -643,6 +594,8 @@
         a.walrus-person-link--face:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         /* /walrus-history */
     </style>
+    <!-- Tailwind, compiled by build-dashboard.py. Last in <head>, where the Play CDN used to put it, so it wins the same ties. -->
+    {{TAILWIND}}
 </head>
 <body>
     <div x-data="dashboard()"
@@ -816,6 +769,9 @@
         </div><!-- /main column -->
     </div><!-- /ds-shell -->
 
+    <!-- Deferred: Alpine (deferred too) starts without waiting for it, and every chapter is
+         x-cloak until Alpine starts. The chart setup below runs once it has loaded. -->
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js" integrity="sha384-15+MaZPOQzB6LgzespevqKOM2SRE6r5627BhWsFOtm0OQQS0adbw35Gsmt3mxPVE" crossorigin="anonymous"></script>
     <!-- Chart.js Initialization with SSW Colors -->
     <script>
         // SSW Brand Colors for Charts
@@ -831,9 +787,6 @@
             // Chart palette
             palette: ['#CC4141', '#333333', '#666666', '#E25252', '#888888', '#A33434', '#B0B0B0']
         };
-
-        Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
-        Chart.defaults.color = '#333333';
 
         // Profile-photo avatars fall back to initials if the SSW photo 404s.
         // Initials come from trusted data-initials (canonical respondent names).
@@ -859,7 +812,15 @@
             if (t && t.classList && t.classList.contains('js-avatar')) avatarFallback(t);
         }, true);
 
-        {{CHART_SCRIPTS}}
+        // DOMContentLoaded fires after every deferred script has run, so Chart is defined here,
+        // unless it failed to load: then each chart script hides its own card.
+        document.addEventListener('DOMContentLoaded', function () {
+            if (window.Chart) {
+                Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
+                Chart.defaults.color = '#333333';
+            }
+            {{CHART_SCRIPTS}}
+        });
     </script>
 <script data-walrus-history>
 {{HISTORY_SCRIPT}}

@@ -145,6 +145,26 @@ pick it up automatically. Renderer notes worth knowing:
   the colour system (red/amber/green borders and badges), not icons.
 - **Blockers tab** — present only when the survey carries the standing blocked question; the
   nav item and the mobile tab entry are rendered, not hardcoded, so they vanish with it.
+- **First paint** — the page draws from its own HTML before any script has run:
+  - **Tailwind is compiled, not built in the browser.** `tailwind_block()` runs the Tailwind v3 CLI
+    (`tailwindcss` in the root `package.json`) with `templates/tailwind.config.js` over the
+    renderer's own source (template, `build-dashboard.py`, `walrus-history.js`) and inlines the
+    ~15 KB of minified CSS at the end of `<head>`. Every class on a dashboard is written in those
+    files, so the CSS is the same for every week: it is cached under a hash of them in
+    `node_modules/.cache/walrus-tailwind/` (never the shared temp dir, where another user could
+    plant a file), and a re-render of every week compiles once. Survey text is never scanned, so an
+    answer cannot add a CSS rule. With no CLI (`npm install` not run), it prints a warning and
+    falls back to the Tailwind Play CDN, which builds the CSS in the browser: 400 KB of
+    JavaScript that blocks the page.
+  - **Scripts are pinned** (`alpinejs@3.17.6`, `chart.js@4.6.3`, with `integrity` hashes), so
+    jsDelivr serves them with a one-year immutable cache and resolves no version range first.
+    Chart.js is `defer` and the chart setup runs on `DOMContentLoaded`, so Alpine, which every
+    chapter waits for (`x-cloak`), never waits for Chart.js.
+  - **Nav buttons carry their look in the HTML.** The sidebar buttons have `class="ds-navitem"`
+    and sized icons, and the mobile chapter row has its white bordered chips; Alpine adds only
+    the active state. Before, an icon filled the sidebar, and the mobile chips were bare text,
+    until Alpine started.
+  - `templates/test_dashboard_load.py` pins all three.
 
 ![The Blockers tab](https://github.com/SSWConsulting/SSW.Walrus/releases/download/assets/pr25-blockers-tab.png)
 
@@ -242,7 +262,10 @@ SSW.Tiger portal's sign-in rules, but has no user store.
   email loads the logo), `/walrus.js` and `/yakshaver.js` (no key in it).
 - **Routes:** `/` lists the surveys (newest first, titles from blob metadata that
   `upload-dashboard.js` sets). `/{survey}/…` streams the dashboard files, with range
-  requests for the recap video.
+  requests for the recap video. Text (the dashboard HTML, and the portal's own pages over
+  1 KB) is gzipped for a browser that accepts it; a dashboard is 200 KB to 1 MB+ of HTML
+  and gzips to about a fifth. Images and video are sent as they are, so ranges stay byte
+  ranges.
 
 ### One-off setup per environment
 

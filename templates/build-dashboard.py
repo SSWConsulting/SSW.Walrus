@@ -32,6 +32,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 TAILWIND_CLI = os.path.join(HERE, "..", "node_modules", "tailwindcss", "lib", "cli.js")
 TAILWIND_CONFIG = os.path.join(HERE, "tailwind.config.js")
+# The compiled CSS is cached beside the CLI, never in the shared temp dir, where another user
+# on the machine could plant a file under the same predictable name.
+TAILWIND_CACHE_DIR = os.path.join(HERE, "..", "node_modules", ".cache", "walrus-tailwind")
 # Every class on a dashboard is written in one of these files, so scanning them gives
 # the same CSS for every week: it is compiled once and cached, not once per dashboard.
 # Survey text is never scanned, so an answer can never add a rule to the page.
@@ -46,12 +49,12 @@ TAILWIND_PLAY_CDN = '<script src="https://cdn.tailwindcss.com"></script>'
 
 
 def _tailwind_cache_path():
-    """A file in the temp dir named by everything the CSS depends on."""
+    """A cache file named by everything the CSS depends on."""
     h = hashlib.sha256()
     for p in [TAILWIND_CONFIG, os.path.join(os.path.dirname(TAILWIND_CLI), "..", "package.json")] + TAILWIND_SOURCES:
         with open(p, "rb") as f:
             h.update(f.read())
-    return os.path.join(tempfile.gettempdir(), f"walrus-tailwind-{h.hexdigest()[:16]}.css")
+    return os.path.join(TAILWIND_CACHE_DIR, f"{h.hexdigest()[:16]}.css")
 
 
 def compile_tailwind():
@@ -76,10 +79,17 @@ def compile_tailwind():
             with open(out, encoding="utf-8") as f:
                 css = f.read()
         # Written whole and then renamed, so a parallel render never reads half a file.
+        # A cache that can't be written costs the next render a compile, nothing more.
         tmp = f"{cache}.{os.getpid()}"
-        with open(tmp, "w", encoding="utf-8") as f:
-            f.write(css)
-        os.replace(tmp, cache)
+        try:
+            os.makedirs(TAILWIND_CACHE_DIR, exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(css)
+            os.replace(tmp, cache)
+        except OSError as err:
+            sys.stderr.write(f"[build-dashboard] Tailwind CSS not cached: {err}\n")
+            if os.path.exists(tmp):
+                os.remove(tmp)
         return css
     except (OSError, subprocess.SubprocessError) as err:
         detail = getattr(err, "stderr", b"") or b""
@@ -1214,8 +1224,11 @@ def render_chapter_tabs(present, extras):
     """Mobile tab row (the sidebar is hidden below lg)."""
     return "".join(
         f'<button @click="go(\'{cid}\')" '
-        f':class="activeTab === \'{cid}\' ? \'bg-ssw-red text-white\' : \'bg-white text-ssw-charcoal border border-ssw-gray-200\'" '
-        f'class="px-3 py-1.5 rounded-ds-sm text-sm font-semibold whitespace-nowrap">{esc(label)}</button>'
+        # The plain look is in the HTML, so the row is drawn right before Alpine starts.
+        # Alpine adds only the active state; "!" makes it win over bg-white in any CSS order.
+        f':class="{{ \'!bg-ssw-red !text-white !border-ssw-red\': activeTab === \'{cid}\' }}" '
+        f'class="px-3 py-1.5 rounded-ds-sm text-sm font-semibold whitespace-nowrap '
+        f'bg-white text-ssw-charcoal border border-ssw-gray-200">{esc(label)}</button>'
         for cid, label in [(c, CHAPTER_NAMES[c]) for c in present] + extras
     )
 

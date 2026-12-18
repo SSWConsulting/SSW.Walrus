@@ -769,8 +769,9 @@
         </div><!-- /main column -->
     </div><!-- /ds-shell -->
 
-    <!-- Chart.js loads here, after the page, so the page can draw while it downloads. -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js" integrity="sha384-15+MaZPOQzB6LgzespevqKOM2SRE6r5627BhWsFOtm0OQQS0adbw35Gsmt3mxPVE" crossorigin="anonymous"></script>
+    <!-- Deferred: Alpine (deferred too) starts without waiting for it, and every chapter is
+         x-cloak until Alpine starts. The chart setup below runs once it has loaded. -->
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.3/dist/chart.umd.min.js" integrity="sha384-15+MaZPOQzB6LgzespevqKOM2SRE6r5627BhWsFOtm0OQQS0adbw35Gsmt3mxPVE" crossorigin="anonymous"></script>
     <!-- Chart.js Initialization with SSW Colors -->
     <script>
         // SSW Brand Colors for Charts
@@ -786,9 +787,6 @@
             // Chart palette
             palette: ['#CC4141', '#333333', '#666666', '#E25252', '#888888', '#A33434', '#B0B0B0']
         };
-
-        Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
-        Chart.defaults.color = '#333333';
 
         // Profile-photo avatars fall back to initials if the SSW photo 404s.
         // Initials come from trusted data-initials (canonical respondent names).
@@ -814,7 +812,13 @@
             if (t && t.classList && t.classList.contains('js-avatar')) avatarFallback(t);
         }, true);
 
-        {{CHART_SCRIPTS}}
+        // DOMContentLoaded fires after every deferred script has run, so Chart is defined here.
+        document.addEventListener('DOMContentLoaded', function () {
+            if (!window.Chart) return;
+            Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
+            Chart.defaults.color = '#333333';
+            {{CHART_SCRIPTS}}
+        });
     </script>
 <script data-walrus-history>
 {{HISTORY_SCRIPT}}

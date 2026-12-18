@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("bd", os.path.join(HERE, "build-dashboard.py"))
@@ -31,6 +32,18 @@ def nav_icons_are_sized_before_alpine_runs():
         assert ":class=\"{ 'ds-navitem--active': activeTab ===" in b, b
 
 
+def mobile_chapter_row_is_styled_before_alpine_runs():
+    # Below 1024px the row shows instead of the sidebar. With its look only in :class, the
+    # chips were bare text until Alpine started, then gained borders and shifted.
+    html = bd.render_chapter_tabs(["topic", "team"], [("people", "People")])
+    buttons = re.findall(r"<button[^>]*>", html)
+    assert len(buttons) == 3, buttons
+    for b in buttons:
+        static = re.search(r' class="([^"]*)"', b).group(1).split()
+        assert {"bg-white", "border", "border-ssw-gray-200", "text-ssw-charcoal"} <= set(static), b
+        assert ":class=\"{ '!bg-ssw-red !text-white !border-ssw-red': activeTab ===" in b, b
+
+
 def scripts_are_pinned_and_chart_js_does_not_block_the_page():
     assert "cdn.tailwindcss.com" not in TEMPLATE, "the Play CDN is only the renderer's fallback"
     assert "@3.x.x" not in TEMPLATE and "npm/chart.js\"" not in TEMPLATE, "versions must be pinned"
@@ -39,7 +52,13 @@ def scripts_are_pinned_and_chart_js_does_not_block_the_page():
         assert 'integrity="sha384-' in tag and 'crossorigin="anonymous"' in tag, tag
     head, body = TEMPLATE.split("</head>", 1)
     assert "chart.js@" not in head, "Chart.js in <head> holds the whole page back"
-    assert body.index("chart.js@") < body.index("Chart.defaults"), "Chart.js must load before the chart setup"
+    # Deferred, so Alpine (also deferred) never waits for it: a blocking tag at the end of
+    # <body> still holds back the end of parsing, and every chapter is x-cloak until Alpine runs.
+    chart_tag = re.search(r"<script[^>]+chart\.js@[^>]*>", body).group(0)
+    assert " defer " in chart_tag, chart_tag
+    # DOMContentLoaded fires after every deferred script, so Chart exists by then.
+    setup = body[body.index("DOMContentLoaded', function () {"):]
+    assert setup.index("Chart.defaults") < setup.index("{{CHART_SCRIPTS}}"), "chart setup must wait for Chart.js"
     # Last in <head>, where the Play CDN put its CSS, so it wins the same ties with the template's <style>.
     assert head.rstrip().endswith("{{TAILWIND}}"), head[-200:]
 
@@ -57,6 +76,31 @@ def tailwind_is_compiled_from_the_renderer_source():
     assert ".bg-ssw-red{" in css and ".rounded-ds-sm{" in css
     assert ".bg-ssw-red-50{" in css and ".border-amber-400{" in css
     assert bd.tailwind_block() == block, "a second render must give the same CSS"
+    # Never in the shared temp dir, where another user on the machine could plant the file.
+    cache = bd._tailwind_cache_path()
+    assert not os.path.abspath(cache).startswith(os.path.abspath(tempfile.gettempdir()) + os.sep), cache
+    assert os.path.isfile(cache), cache
+
+
+def a_cache_that_cannot_be_written_still_gives_the_css():
+    if not shutil.which("node") or not os.path.isfile(bd.TAILWIND_CLI):
+        print("  skip: Tailwind CLI not installed (npm install at the repo root)")
+        return
+    cache = bd._tailwind_cache_path()
+    if os.path.isfile(cache):
+        os.remove(cache)
+    saved = bd.os.replace
+
+    def refuse(*_):
+        raise PermissionError("read-only")
+    bd.os.replace = refuse
+    try:
+        block = bd.tailwind_block()
+    finally:
+        bd.os.replace = saved
+    assert block.startswith("<style>"), block[:120]
+    leftovers = [n for n in os.listdir(os.path.dirname(cache)) if n.startswith(os.path.basename(cache) + ".")]
+    assert not leftovers, leftovers
 
 
 def without_the_cli_it_falls_back_to_the_play_cdn():
@@ -75,8 +119,10 @@ def without_the_cli_it_falls_back_to_the_play_cdn():
 
 def main():
     nav_icons_are_sized_before_alpine_runs()
+    mobile_chapter_row_is_styled_before_alpine_runs()
     scripts_are_pinned_and_chart_js_does_not_block_the_page()
     tailwind_is_compiled_from_the_renderer_source()
+    a_cache_that_cannot_be_written_still_gives_the_css()
     without_the_cli_it_falls_back_to_the_play_cdn()
     print("test_dashboard_load: OK")
 

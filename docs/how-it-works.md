@@ -151,17 +151,19 @@ pick it up automatically. Renderer notes worth knowing:
     renderer's own source (template, `build-dashboard.py`, `walrus-history.js`) and inlines the
     ~15 KB of minified CSS at the end of `<head>`. Every class on a dashboard is written in those
     files, so the CSS is the same for every week: it is cached in the temp dir under a hash of
-    them, and a re-render of every week compiles once. Survey text is never scanned, so an
+    them (in `node_modules/.cache/walrus-tailwind/`, never the shared temp dir), and a re-render
+    of every week compiles once. Survey text is never scanned, so an
     answer cannot add a CSS rule. With no CLI (`npm install` not run), it prints a warning and
     falls back to the Tailwind Play CDN, which builds the CSS in the browser: 400 KB of
     JavaScript that blocks the page.
   - **Scripts are pinned** (`alpinejs@3.17.6`, `chart.js@4.6.3`, with `integrity` hashes), so
     jsDelivr serves them with a one-year immutable cache and resolves no version range first.
-    Chart.js loads at the end of `<body>`, just before the chart setup, so it does not hold
-    the page back.
-  - **Nav buttons carry `class="ds-navitem"` and sized icons in the HTML.** Alpine adds only
-    the active state. Alpine is the last script to start, and an icon with neither filled the
-    sidebar until it did.
+    Chart.js is `defer` and the chart setup runs on `DOMContentLoaded`, so Alpine, which every
+    chapter waits for (`x-cloak`), never waits for Chart.js.
+  - **Nav buttons carry their look in the HTML.** The sidebar buttons have `class="ds-navitem"`
+    and sized icons, and the mobile chapter row has its white bordered chips; Alpine adds only
+    the active state. Before, an icon filled the sidebar, and the mobile chips were bare text,
+    until Alpine started.
   - `templates/test_dashboard_load.py` pins all three.
 
 ![The Blockers tab](https://github.com/SSWConsulting/SSW.Walrus/releases/download/assets/pr25-blockers-tab.png)

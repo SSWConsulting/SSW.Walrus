@@ -4,6 +4,7 @@ Run: python3 templates/test_dashboard_load.py
 """
 
 import importlib.util
+import io
 import os
 import re
 import shutil
@@ -60,7 +61,10 @@ def scripts_are_pinned_and_chart_js_does_not_block_the_page():
     start = body.index("DOMContentLoaded', function () {")
     handler = body[start:body.index("});", start)]
     assert "{{CHART_SCRIPTS}}" in handler, "chart setup must wait for Chart.js"
-    assert re.search(r"if \(window\.Chart\) \{[^}]*Chart\.defaults", handler), handler
+    guard = re.search(r"if \(window\.Chart\) \{[^}]*Chart\.defaults[^}]*\}", handler)
+    assert guard, handler
+    # After the guard, not in it: the chart script must run with no Chart.js, to hide its card.
+    assert "{{CHART_SCRIPTS}}" in handler[guard.end():], handler
     # With no Chart.js (CDN blocked, integrity check failed) the stance card hides itself
     # instead of showing a heading over an empty canvas.
     script = bd.render_chart_scripts({"sentimentOverview": {"emotionalBreakdown": {"enthusiasm": 60}}})
@@ -105,6 +109,38 @@ def an_old_cache_file_is_removed_when_the_css_changes():
     assert os.path.isfile(cache)
 
 
+def an_old_cache_file_another_render_removed_is_not_an_error():
+    if not shutil.which("node") or not os.path.isfile(bd.TAILWIND_CLI):
+        print("  skip: Tailwind CLI not installed (npm install at the repo root)")
+        return
+    cache = bd._tailwind_cache_path()
+    folder = os.path.dirname(cache)
+    os.makedirs(folder, exist_ok=True)
+    gone, kept = os.path.join(folder, "0000000000000001.css"), os.path.join(folder, "0000000000000002.css")
+    for p in (gone, kept):
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(".old{}")
+    if os.path.isfile(cache):
+        os.remove(cache)
+    saved_remove, saved_stderr = bd.os.remove, bd.sys.stderr
+
+    def racing_remove(path):
+        if path == gone:  # a parallel render got there first
+            saved_remove(path)
+            raise FileNotFoundError(path)
+        saved_remove(path)
+    bd.os.remove = racing_remove
+    bd.sys.stderr = io.StringIO()
+    try:
+        bd.tailwind_block()
+        log = bd.sys.stderr.getvalue()
+    finally:
+        bd.os.remove, bd.sys.stderr = saved_remove, saved_stderr
+    assert "not cached" not in log, log
+    assert not os.path.exists(kept), "the other old files must still be removed"
+    assert os.path.isfile(cache)
+
+
 def a_cache_that_cannot_be_written_still_gives_the_css():
     if not shutil.which("node") or not os.path.isfile(bd.TAILWIND_CLI):
         print("  skip: Tailwind CLI not installed (npm install at the repo root)")
@@ -146,6 +182,7 @@ def main():
     scripts_are_pinned_and_chart_js_does_not_block_the_page()
     tailwind_is_compiled_from_the_renderer_source()
     an_old_cache_file_is_removed_when_the_css_changes()
+    an_old_cache_file_another_render_removed_is_not_an_error()
     a_cache_that_cannot_be_written_still_gives_the_css()
     without_the_cli_it_falls_back_to_the_play_cdn()
     print("test_dashboard_load: OK")

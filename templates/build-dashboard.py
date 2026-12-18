@@ -90,7 +90,10 @@ def compile_tailwind():
             for name in os.listdir(TAILWIND_CACHE_DIR):
                 path = os.path.join(TAILWIND_CACHE_DIR, name)
                 if name.endswith(".css") and path != cache:
-                    os.remove(path)
+                    try:
+                        os.remove(path)
+                    except FileNotFoundError:
+                        pass  # another render removed it first
         except OSError as err:
             sys.stderr.write(f"[build-dashboard] Tailwind CSS not cached: {err}\n")
             if os.path.exists(tmp):

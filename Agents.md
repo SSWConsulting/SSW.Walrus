@@ -174,3 +174,13 @@ surveys/{survey-name}/
 1. Add `{{NEW_PLACEHOLDER}}` in the template
 2. Document expected HTML structure in CLAUDE.md
 3. Update dashboard generation logic to populate from `consolidated.json`
+
+## Pull Requests
+
+When creating a pull request, read `.github/pull_request_template.md` and use it as the PR body. `gh pr create --body` bypasses the template, so fill it in yourself:
+
+1. Keep every heading and bold label, in the template's order.
+2. Follow each `INSTRUCTIONS` comment, then replace it with your answer.
+3. Report only evidence and reviews that actually happened. Where something wasn't verified, say so.
+
+The body is ready when every section has an answer and no HTML comments remain.

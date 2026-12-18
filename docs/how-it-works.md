@@ -150,9 +150,9 @@ pick it up automatically. Renderer notes worth knowing:
     (`tailwindcss` in the root `package.json`) with `templates/tailwind.config.js` over the
     renderer's own source (template, `build-dashboard.py`, `walrus-history.js`) and inlines the
     ~15 KB of minified CSS at the end of `<head>`. Every class on a dashboard is written in those
-    files, so the CSS is the same for every week: it is cached in the temp dir under a hash of
-    them (in `node_modules/.cache/walrus-tailwind/`, never the shared temp dir), and a re-render
-    of every week compiles once. Survey text is never scanned, so an
+    files, so the CSS is the same for every week: it is cached under a hash of them in
+    `node_modules/.cache/walrus-tailwind/` (never the shared temp dir, where another user could
+    plant a file), and a re-render of every week compiles once. Survey text is never scanned, so an
     answer cannot add a CSS rule. With no CLI (`npm install` not run), it prints a warning and
     falls back to the Tailwind Play CDN, which builds the CSS in the browser: 400 KB of
     JavaScript that blocks the page.

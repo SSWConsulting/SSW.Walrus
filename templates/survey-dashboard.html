@@ -812,11 +812,13 @@
             if (t && t.classList && t.classList.contains('js-avatar')) avatarFallback(t);
         }, true);
 
-        // DOMContentLoaded fires after every deferred script has run, so Chart is defined here.
+        // DOMContentLoaded fires after every deferred script has run, so Chart is defined here,
+        // unless it failed to load: then each chart script hides its own card.
         document.addEventListener('DOMContentLoaded', function () {
-            if (!window.Chart) return;
-            Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
-            Chart.defaults.color = '#333333';
+            if (window.Chart) {
+                Chart.defaults.font.family = "'Inter', system-ui, sans-serif";
+                Chart.defaults.color = '#333333';
+            }
             {{CHART_SCRIPTS}}
         });
     </script>

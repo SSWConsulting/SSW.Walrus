@@ -86,6 +86,11 @@ def compile_tailwind():
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(css)
             os.replace(tmp, cache)
+            # One file per renderer version: an older version's CSS is never read again.
+            for name in os.listdir(TAILWIND_CACHE_DIR):
+                path = os.path.join(TAILWIND_CACHE_DIR, name)
+                if name.endswith(".css") and path != cache:
+                    os.remove(path)
         except OSError as err:
             sys.stderr.write(f"[build-dashboard] Tailwind CSS not cached: {err}\n")
             if os.path.exists(tmp):
@@ -1130,7 +1135,7 @@ def render_chart_scripts(consolidated):
     return f"""
         const _radarEl = document.getElementById('emotionalRadarChart');
         const _radarData = {json.dumps(radar_values)};
-        if (_radarEl && _radarData.some(v => v > 0)) {{
+        if (_radarEl && window.Chart && _radarData.some(v => v > 0)) {{
             new Chart(_radarEl, {{
                 type: 'radar',
                 data: {{

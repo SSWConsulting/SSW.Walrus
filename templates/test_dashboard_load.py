@@ -57,8 +57,15 @@ def scripts_are_pinned_and_chart_js_does_not_block_the_page():
     chart_tag = re.search(r"<script[^>]+chart\.js@[^>]*>", body).group(0)
     assert " defer " in chart_tag, chart_tag
     # DOMContentLoaded fires after every deferred script, so Chart exists by then.
-    setup = body[body.index("DOMContentLoaded', function () {"):]
-    assert setup.index("Chart.defaults") < setup.index("{{CHART_SCRIPTS}}"), "chart setup must wait for Chart.js"
+    start = body.index("DOMContentLoaded', function () {")
+    handler = body[start:body.index("});", start)]
+    assert "{{CHART_SCRIPTS}}" in handler, "chart setup must wait for Chart.js"
+    assert re.search(r"if \(window\.Chart\) \{[^}]*Chart\.defaults", handler), handler
+    # With no Chart.js (CDN blocked, integrity check failed) the stance card hides itself
+    # instead of showing a heading over an empty canvas.
+    script = bd.render_chart_scripts({"sentimentOverview": {"emotionalBreakdown": {"enthusiasm": 60}}})
+    assert "if (_radarEl && window.Chart && _radarData.some(" in script, script
+    assert "} else if (_radarEl) {" in script, script
     # Last in <head>, where the Play CDN put its CSS, so it wins the same ties with the template's <style>.
     assert head.rstrip().endswith("{{TAILWIND}}"), head[-200:]
 
@@ -80,6 +87,22 @@ def tailwind_is_compiled_from_the_renderer_source():
     cache = bd._tailwind_cache_path()
     assert not os.path.abspath(cache).startswith(os.path.abspath(tempfile.gettempdir()) + os.sep), cache
     assert os.path.isfile(cache), cache
+
+
+def an_old_cache_file_is_removed_when_the_css_changes():
+    if not shutil.which("node") or not os.path.isfile(bd.TAILWIND_CLI):
+        print("  skip: Tailwind CLI not installed (npm install at the repo root)")
+        return
+    cache = bd._tailwind_cache_path()
+    os.makedirs(os.path.dirname(cache), exist_ok=True)
+    stale = os.path.join(os.path.dirname(cache), "0000000000000000.css")
+    with open(stale, "w", encoding="utf-8") as f:
+        f.write(".old{}")
+    if os.path.isfile(cache):
+        os.remove(cache)
+    assert bd.tailwind_block().startswith("<style>")
+    assert not os.path.exists(stale), "an older renderer's CSS must not pile up"
+    assert os.path.isfile(cache)
 
 
 def a_cache_that_cannot_be_written_still_gives_the_css():
@@ -122,6 +145,7 @@ def main():
     mobile_chapter_row_is_styled_before_alpine_runs()
     scripts_are_pinned_and_chart_js_does_not_block_the_page()
     tailwind_is_compiled_from_the_renderer_source()
+    an_old_cache_file_is_removed_when_the_css_changes()
     a_cache_that_cannot_be_written_still_gives_the_css()
     without_the_cli_it_falls_back_to_the_play_cdn()
     print("test_dashboard_load: OK")

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { auDate, avatar, escapeHtml, noHistoryPage, pager, paginate, shell } from '../views.js';
 import { segmentMatcher } from './stub.js';
 import { alumniBox, alumniKeys, showAlumni as showAlumniOf } from './alumni.js';
+import { personTabs } from './annual-review.js';
 
 // /people — everyone who has answered a CTF, the signed-in person first; /people/{nameSlug} — one
 // person across every week: the latest CTF next to the team, opinion twins and the person least
@@ -413,7 +414,7 @@ function personPage(db, person, user, url = null) {
     + (streak > 1 ? ` · ${escapeHtml(streak)} in a row` : '')
     + `${profile}</p></div></div>`;
   return shell(person.display_name,
-    `<nav class="subnav"><a href="/people">All people</a></nav>${head}`
+    `<nav class="subnav"><a href="/people">All people</a></nav>${head}${personTabs(person.name_slug, 'overview')}`
     + (allWeeks.length && since.length ? latestSection(db, allWeeks[0], key, who) : '')
     + twinsSection(twins, least, you, allTwins.length > 0 && twins.length === 0,
       [...allTwins, ...allLowest].some((t) => alumni.has(t.other_key)))

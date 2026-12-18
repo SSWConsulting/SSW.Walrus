@@ -79,3 +79,19 @@ a.card.person-card.you { border-left: 4px solid var(--primary); }
   .person-head { gap: 14px; }
   .answers li { grid-template-columns: 32px 1fr; }
 }
+
+/* ---- A person's annual review (/people/{slug}/annual-review) ---- */
+.review-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0 0 12px; }
+.review-stat { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px; }
+.review-stat-value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.review-stats + .person-section, .review-stats + p + .person-section { margin-top: 32px; }
+.review-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.review-pair h3 { font-size: 14px; color: var(--muted); margin: 0 0 8px; }
+.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.review-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 16px; background: #fff; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+.review-list a, .review-table a, .review-quote a { color: var(--charcoal); text-decoration: none; }
+.review-list a:hover, .review-table a:hover, .review-quote a:hover { color: var(--primary); }
+.review-quote p { margin: 0 0 8px; }
+.review-figure { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.review-table th, .review-table td { vertical-align: middle; }
+.review-table .num { text-align: right; font-variant-numeric: tabular-nums; width: 1%; white-space: nowrap; }

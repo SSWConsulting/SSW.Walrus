@@ -415,6 +415,22 @@ Each dashboard used to be an island: its structured data died with the job's con
 Every week is now kept, so the portal can look across weeks (people, compare, rules,
 insights) and every past dashboard can be re-rendered when the template changes.
 
+### A person's annual review (`/people/{slug}/annual-review`)
+
+A tab next to a person's Overview, for their annual review. For one year (the latest they answered
+by default, `?year=` for another) it shows:
+
+- the totals: CTFs answered of those held since their first one, the average value they gave next
+  to the team's average over the same CTFs, written answers, answers the dashboards quoted, and
+  weeks blocked (answers typed into "Other" are not counted);
+- the CTFs they rated highest and lowest for value, up to 3 of each, next to the team's average;
+- the CTFs where their value rating was furthest from the team's;
+- their quotes from the dashboards, the weeks they missed, and every value rating they gave.
+
+"Value" is the form's "rate the value of this week's task" rating: a question the warehouse tags
+`about = 'task'` (the first one in form order, when a form has two). A week with no such question
+counts as held and answered, but has no rating.
+
 ### What is kept, and where
 
 In the dashboard storage account (`sawalrus<env>web`), next to `reports`:

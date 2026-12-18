@@ -18,8 +18,9 @@ current staff. "name:" keys (no email) go straight to the
 name match.
 
 Only office, role ("Unknown" when empty), jobTitle, sswPeopleSlug and current (the feed's isActive)
-are kept. A person who was in an earlier roster but is no longer in the feed at all is not current.
-Nor is a respondent with no CRM record whose full name is a profile folder that has no CRM record:
+are kept, plus pastStaffByFolder on the entries described next. A person who was in an earlier roster but is no longer in the feed at all is not current.
+Nor is a respondent with no CRM record whose full name is a profile folder that has no CRM record
+(and is the full name of no CRM record):
 SSW.People keeps the folders of some past staff after the CRM drops them, and builds no page for them. The feed also
 carries billing rates, emails and social links; none of it is ever written. If the site cannot be
 read, the previous roster.json is kept as is.
@@ -116,12 +117,15 @@ class _Site:
 
     def past_staff_entry(self, name):
         """The entry for a respondent whose exact full name is one profile folder the CRM no longer
-        lists, else None. Nothing else about them is known, so only the folder and current=False."""
-        folders = self.orphans.get(normalise_name(name)) or []
-        if len(folders) != 1:
+        lists, else None. None too when any CRM record has that full name: a current namesake may be
+        them. The folder's page is gone (or redirects to alumni), so no slug is kept. The entry is
+        marked pastStaffByFolder so the next run works it out again and does not keep it."""
+        norm = normalise_name(name)
+        folders = self.orphans.get(norm) or []
+        if len(folders) != 1 or self.name_counts.get(norm):
             return None
         return {"office": None, "role": "Unknown", "jobTitle": None,
-                "sswPeopleSlug": folders[0].lower(), "current": False}
+                "sswPeopleSlug": None, "current": False, "pastStaffByFolder": True}
 
     def by_slug(self, slug):
         for f in self.folders:
@@ -207,7 +211,7 @@ def fetch_roster(data_dir, opener=urllib.request.urlopen, now=None):
     prev_people = (previous or {}).get("people") or {}
     people, matched = {}, {"email": 0, "name": 0, "kept": 0, "past": 0}
     for pk, name in sorted(_respondent_keys(data_dir).items()):
-        if pk in prev_people:
+        if pk in prev_people and not prev_people[pk].get("pastStaffByFolder"):
             folder = site.by_slug(prev_people[pk].get("sswPeopleSlug"))
             people[pk] = site.entry(folder) if folder else {**prev_people[pk], "current": False}
             matched["kept"] += 1

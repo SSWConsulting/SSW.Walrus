@@ -251,12 +251,14 @@ const twinCard = (t) => `<a class="card twin person-link" href="${personHref(t.n
   + `<span class="muted small">${percent(t.agreement)}% the same over ${escapeHtml(plural(t.shared, 'shared question', 'shared questions'))}</span></span></a>`;
 
 // twins: the top 3 at TWIN_MIN or more. least: the lowest agreement, when it is not one of them.
-// hidden: there were matches, all of them past staff.
-function twinsSection(twins, least, you, hidden = false) {
-  if (!twins.length && !least && !hidden) return '';
+// twinsHidden: there were twins at TWIN_MIN or more, all of them past staff.
+function twinsSection(twins, least, you, twinsHidden = false) {
+  if (!twins.length && !least && !twinsHidden) return '';
   return `<section class="person-section" id="twins"><h2>Answers most like${you ? ' you' : ''}</h2>`
     + `<p class="lead muted">Opinion twins: who most often gave the same answers on the structured questions ${you ? 'you' : 'they'} both answered. People who have left SSW are not listed.</p>`
-    + (!twins.length && !least ? '<p class="muted small">Every close match has left SSW.</p>' : twins.length ? `<div class="grid">${twins.map(twinCard).join('')}</div>` : `<p class="muted small">Nobody gave the same answers more than half the time.</p>`)
+    + (twins.length ? `<div class="grid">${twins.map(twinCard).join('')}</div>`
+      : twinsHidden ? '<p class="muted small">Every close match has left SSW.</p>'
+      : '<p class="muted small">Nobody gave the same answers more than half the time.</p>')
     + (least ? `<h3 class="sub">Least like ${you ? 'you' : 'them'}</h3><div class="grid">${twinCard(least)}</div>` : '')
     + '</section>';
 }
@@ -412,7 +414,7 @@ function personPage(db, person, user, url = null) {
   return shell(person.display_name,
     `<nav class="subnav"><a href="/people">All people</a></nav>${head}`
     + (allWeeks.length && since.length ? latestSection(db, allWeeks[0], key, who) : '')
-    + twinsSection(twins, least, you, allTwins.length + allLowest.length > 0)
+    + twinsSection(twins, least, you, allTwins.length > 0 && twins.length === 0)
     + contrarianSection(contrarian, weeks, questions, you ? { whose: 'your', heading: 'Where you went against the team' } : {})
     + missedSection(missed, since, who, url)
     + blockersSection(blockers, url) + answersSection(answers, person.name_slug, filters, allWeeks.length && answered.has(allWeeks[0].week_id) ? allWeeks[0].week_id : null),

@@ -174,8 +174,10 @@ def compute_topic_gaps(db, tags_doc):
             (rest if m[2] in seen else first).append(m)
             seen.add(m[2])
         examples = [{"weekId": w, "qid": q, "personKey": p, "text": t} for w, q, p, t in (first + rest)[:MAX_EXAMPLES]]
-        db.execute("INSERT INTO stats_topic_gaps VALUES (?,?,?,?)", (
-            tag, len(people), len({m[0] for m in ms}), json.dumps(examples, ensure_ascii=False)))
+        who_when = sorted({(m[2], m[0]) for m in ms})
+        db.execute("INSERT INTO stats_topic_gaps VALUES (?,?,?,?,?)", (
+            tag, len(people), len({m[0] for m in ms}), json.dumps(examples, ensure_ascii=False),
+            json.dumps([list(m) for m in who_when])))
 
 
 def compute_all(db, tags_doc):

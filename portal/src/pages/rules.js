@@ -85,12 +85,14 @@ function indexPage(db, user, url) {
 
   const paged = paginate(rules, url, RULES_PER_PAGE);
   const cards = paged.items.map((rule) => {
-    const latest = rule.ratings[0];
-    const weeks = new Set(rule.ratings.map((r) => r.week_id)).size;
+    // With a year chosen, the count, latest week and score are all for that year.
+    const ratings = year ? rule.ratings.filter((r) => String(r.survey_date ?? '').startsWith(year)) : rule.ratings;
+    const latest = ratings[0];
+    const weeks = new Set(ratings.map((r) => r.week_id)).size;
     const d = ratingDistribution(answersOf(db, latest.week_id, latest.qid));
     return `<a class="card rule-card" href="/rules/${encodeURIComponent(rule.slug)}">
 <h2>${escapeHtml(rule.title)}</h2>
-<p class="muted small">Rated in ${weeks} ${weeks === 1 ? 'week' : 'weeks'} · latest ${dmy(latest.survey_date)}</p>
+<p class="muted small">Rated in ${weeks} ${weeks === 1 ? 'week' : 'weeks'}${year ? ` in ${year}` : ''} · latest ${dmy(latest.survey_date)}</p>
 <p class="rule-mean">${d.mean ? `${d.mean}<span class="muted"> / 5</span>` : '<span class="muted">No ratings</span>'}</p></a>`;
   }).join('');
 
@@ -129,18 +131,20 @@ function rulePage(db, user, slug, url) {
   // week's dashboard does.
   const show = showAlumni(url);
   const alumni = alumniKeys(db, personKey(user?.email));
-  let hiddenComments = 0;
-  let alumniComments = 0;
+  // Comments for every week, not only this page's, so the alumni box and its count do not change
+  // from page to page.
+  const commentsByWeek = new Map();
+  for (const r of rule.ratings) {
+    if (!commentsByWeek.has(r.week_id)) commentsByWeek.set(r.week_id, commentsFor(db, r.week_id, rule.slug, r.week_rule_url));
+  }
+  const alumniComments = [...commentsByWeek.values()].flat().filter((c) => alumni.has(c.person_key)).length;
 
   // Paged by week: a week with two ratings of this rule stays on one page.
-  const paged = paginate([...new Set(rule.ratings.map((r) => r.week_id))], url, RULE_WEEKS_PER_PAGE);
+  const paged = paginate([...commentsByWeek.keys()], url, RULE_WEEKS_PER_PAGE);
   const sections = rule.ratings.filter((r) => paged.items.includes(r.week_id)).map((r) => {
     const d = ratingDistribution(answersOf(db, r.week_id, r.qid));
-    const all = commentsFor(db, r.week_id, rule.slug, r.week_rule_url);
-    const fromAlumni = all.filter((c) => alumni.has(c.person_key)).length;
-    alumniComments += fromAlumni;
+    const all = commentsByWeek.get(r.week_id);
     const comments = show ? all : all.filter((c) => !alumni.has(c.person_key));
-    hiddenComments += all.length - comments.length;
     const topic = r.dashboard_slug ? `<a href="/${encodeURIComponent(r.dashboard_slug)}/">${escapeHtml(r.topic)}</a>` : escapeHtml(r.topic);
     const list = comments.length
       ? `<ul class="comments">${comments.map((c) => `<li><a class="person" href="/people/${encodeURIComponent(c.name_slug)}">${avatar(c.display_name, c.photo_url, 24)}<span>${escapeHtml(c.display_name)}</span></a> <span class="qnum">Q${c.number}</span><blockquote class="quote">${escapeHtml(c.value_text)}</blockquote></li>`).join('')}</ul>`
@@ -159,7 +163,7 @@ function rulePage(db, user, slug, url) {
   const body = `<nav class="subnav"><a href="/rules">All rules</a></nav>
 <h1>${escapeHtml(rule.title)}</h1>
 <p class="lead">Every week the team rated this rule, newest first. Scores are out of 5. ${link}</p>
-${alumniComments ? alumniForm(url, show, { count: show ? alumniComments : hiddenComments }) : ''}
+${alumniComments ? alumniForm(url, show, { count: alumniComments }) : ''}
 <div class="stack">${sections}</div>${pager(paged, url, 'weeks')}`;
   return page(`Rule · ${rule.title}`, body, user, 'rules');
 }

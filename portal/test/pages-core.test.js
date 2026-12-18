@@ -537,3 +537,28 @@ test('person page always leaves alumni out of twins and least-like, with no box'
     assert.doesNotMatch(html, /alumni-filter/, path);
   }
 });
+
+test('person page says a close match has left SSW only when one did', async () => {
+  // Ava's only twin is Dan (past staff). Eve is still the least alike.
+  let db = fixtureDb();
+  db.exec(`DELETE FROM stats_twins WHERE person_key = 'pk_ava';
+    INSERT INTO stats_twins VALUES ('pk_ava','pk_dan',20,0.9), ('pk_ava','pk_eve',20,0.2);`);
+  let { html } = await get(peopleRoutes, '/people/ava-nguyen', { db });
+  assert.match(html, /Every close match has left SSW\./);
+  assert.doesNotMatch(html, /Nobody gave the same answers/);
+  assert.match(html, /Least like[\s\S]*Eve Moreau/);
+  // Nobody reached the twin mark. Dan is the only row with enough shared questions.
+  db = fixtureDb();
+  db.exec(`DELETE FROM stats_twins WHERE person_key = 'pk_ava';
+    INSERT INTO stats_twins VALUES ('pk_ava','pk_dan',20,0.1);`);
+  ({ html } = await get(peopleRoutes, '/people/ava-nguyen', { db }));
+  assert.doesNotMatch(html, /Every close match has left SSW/);
+  assert.doesNotMatch(html, /id="twins"/);
+  // Nobody reached the twin mark, and a current person is the least alike.
+  db = fixtureDb();
+  db.exec(`DELETE FROM stats_twins WHERE person_key = 'pk_ava';
+    INSERT INTO stats_twins VALUES ('pk_ava','pk_eve',20,0.2);`);
+  ({ html } = await get(peopleRoutes, '/people/ava-nguyen', { db }));
+  assert.match(html, /Nobody gave the same answers more than half the time\./);
+  assert.doesNotMatch(html, /Every close match has left SSW/);
+});

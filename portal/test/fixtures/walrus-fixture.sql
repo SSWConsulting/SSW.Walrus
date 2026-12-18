@@ -106,6 +106,7 @@ INSERT INTO stats_twins VALUES
  ('pk_chloe', 'pk_dan', 15, 0.8),  ('pk_dan', 'pk_chloe', 15, 0.8);
 
 INSERT INTO stats_topic_gaps VALUES
- ('Bicep', 2, 2, '[{"weekId":"2026-05-02-ctf-ai-cli-tools","qid":"qt1","personKey":"pk_ava","text":"I run Claude Code for every PR now, and Bicep templates too."},{"weekId":"2026-08-14-ctf-dotnet-aspire","qid":"qt1","personKey":"pk_finn","text":"A Bicep deploy story that works with our pipelines."}]');
+ ('Bicep', 2, 2, '[{"weekId":"2026-05-02-ctf-ai-cli-tools","qid":"qt1","personKey":"pk_ava","text":"I run Claude Code for every PR now, and Bicep templates too."},{"weekId":"2026-08-14-ctf-dotnet-aspire","qid":"qt1","personKey":"pk_finn","text":"A Bicep deploy story that works with our pipelines."}]',
+  '[["pk_ava","2026-05-02-ctf-ai-cli-tools"],["pk_finn","2026-08-14-ctf-dotnet-aspire"]]');
 
 INSERT INTO build_info VALUES ('2026-12-01T00:30:00Z', 3, '2026-12-01T00:20:00Z');

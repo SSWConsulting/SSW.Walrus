@@ -18,7 +18,8 @@
     "@azure/identity": "^4.2.0",
     "@azure/keyvault-secrets": "^4.8.0",
     "@azure/storage-blob": "^12.18.0",
-    "playwright": "^1.61.0"
+    "playwright": "^1.61.0",
+    "tailwindcss": "3.4.19"
   },
   "engines": {
     "node": ">=18.0.0"

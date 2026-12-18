@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import { Readable } from 'node:stream';
+import { gunzipSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
 import { createHandler } from '../src/app.js';
 import { blobName, isSswStaff, loadConfig, safeReturnTo } from '../src/config.js';
@@ -77,7 +78,7 @@ function call(port, path, { method = 'GET', host = config.host, headers = {} } =
     const req = request({ port, path, method, headers: { host, ...headers } }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString() }));
+      res.on('end', () => { const raw = Buffer.concat(chunks); resolve({ status: res.statusCode, headers: res.headers, body: raw.toString(), raw }); });
     });
     req.on('error', reject);
     req.end();
@@ -184,6 +185,33 @@ test('a signed-in person gets the dashboard from private storage', () => withSer
   assert.equal(res.body, '<html>dashboard</html>');
   assert.equal(res.headers['content-type'], 'text/html; charset=utf-8');
   assert.equal(res.headers['cache-control'], 'private, no-cache');
+}));
+
+test('a dashboard is gzipped for a browser that accepts it, and plain for one that does not', () => withServer({}, async (port) => {
+  const zipped = await call(port, '/ai-cli-tools/', { headers: { cookie: sessionCookie(), 'accept-encoding': 'gzip, deflate, br' } });
+  assert.equal(zipped.status, 200);
+  assert.equal(zipped.headers['content-encoding'], 'gzip');
+  assert.equal(zipped.headers.vary, 'Accept-Encoding');
+  assert.equal(zipped.headers['content-length'], undefined);
+  assert.equal(gunzipSync(zipped.raw).toString(), '<html>dashboard</html>');
+  const plain = await call(port, '/ai-cli-tools/', { headers: { cookie: sessionCookie() } });
+  assert.equal(plain.headers['content-encoding'], undefined);
+  assert.equal(plain.headers.vary, 'Accept-Encoding');
+  assert.equal(plain.body, '<html>dashboard</html>');
+}));
+
+test('the recap video is never gzipped, so ranges stay byte ranges', () => withServer({}, async (port) => {
+  const res = await call(port, '/ai-cli-tools/walkthrough.mp4', { headers: { cookie: sessionCookie(), 'accept-encoding': 'gzip', range: 'bytes=2-5' } });
+  assert.equal(res.status, 206);
+  assert.equal(res.headers['content-encoding'], undefined);
+  assert.equal(res.body, '2345');
+}));
+
+test('portal pages are gzipped too', () => withServer({}, async (port) => {
+  const res = await call(port, '/', { headers: { cookie: sessionCookie(), 'accept-encoding': 'gzip' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['content-encoding'], 'gzip');
+  assert.match(gunzipSync(res.raw).toString(), /AI CLI tools &lt;b&gt;/);
 }));
 
 test('the recap video supports range requests', () => withServer({}, async (port) => {

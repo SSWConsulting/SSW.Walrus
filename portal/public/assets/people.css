@@ -81,8 +81,6 @@ a.card.person-card.you { border-left: 4px solid var(--primary); }
 }
 
 /* ---- A person's annual review (/people/{slug}/annual-review) ---- */
-.person-tabs { margin-top: -8px; }
-.review-years { margin-top: -12px; }
 .review-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0 0 12px; }
 .review-stat { display: flex; flex-direction: column; gap: 4px; padding: 16px 20px; }
 .review-stat-value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }

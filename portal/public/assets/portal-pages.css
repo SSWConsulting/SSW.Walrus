@@ -43,3 +43,17 @@ blockquote.quote { margin: 0; padding: 8px 14px; border-left: 3px solid #d1d5db;
 .alumni-filter { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin: 0 0 16px; }
 .alumni-filter button { font: inherit; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff; cursor: pointer; }
 .search-check { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 14px; cursor: pointer; }
+/* Tabs, as the SSW Design System's Tabs component (@sswconsulting/design-system, components/ui/tabs).
+   The portal has no React, so these are links with aria-current="page" in a <nav>, styled with the
+   same tokens. .ds-tabs is the "default" variant (a segmented control); add .ds-tabs--line for the
+   "line" variant (text tabs, the active one underlined). */
+.ds-tabs { display: inline-flex; align-items: center; gap: 0; height: 32px; padding: 3px; margin: 0 0 24px; border-radius: 8px; background: rgba(0,0,0,.04); box-sizing: border-box; }
+.ds-tabs a { display: inline-flex; align-items: center; justify-content: center; height: 100%; padding: 2px 10px; border: 1px solid transparent; border-radius: 6px; font-size: 14px; font-weight: 500; white-space: nowrap; color: rgba(0,0,0,.54); text-decoration: none; transition: color .15s, background-color .15s; box-sizing: border-box; }
+.ds-tabs a:hover { color: rgba(0,0,0,.9); }
+.ds-tabs a:focus-visible { outline: 1px solid var(--primary); box-shadow: 0 0 0 3px rgba(205,66,66,.25); }
+.ds-tabs a[aria-current="page"] { background: #fff; color: rgba(0,0,0,.9); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.ds-tabs--line { display: flex; height: auto; padding: 0; gap: 4px; border-radius: 0; background: transparent; border-bottom: 1px solid var(--border); }
+.ds-tabs--line a { position: relative; padding: 8px 10px; border-radius: 6px 6px 0 0; }
+.ds-tabs--line a[aria-current="page"] { background: transparent; box-shadow: none; }
+.ds-tabs--line a::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: rgba(0,0,0,.9); opacity: 0; transition: opacity .15s; }
+.ds-tabs--line a[aria-current="page"]::after { opacity: 1; }

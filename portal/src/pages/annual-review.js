@@ -29,7 +29,7 @@ export const annualPath = (slug) => `${personPath(slug)}/annual-review`;
 // The tab bar on a person's page: their overview, and their annual review.
 export function personTabs(slug, active) {
   const tab = (href, label, key) => `<a href="${escapeHtml(href)}"${key === active ? ' aria-current="page"' : ''}>${label}</a>`;
-  return `<nav class="subnav person-tabs" aria-label="Person views">${tab(personPath(slug), 'Overview', 'overview')}${tab(annualPath(slug), 'Annual review', 'annual')}</nav>`;
+  return `<nav class="ds-tabs ds-tabs--line" aria-label="Person views">${tab(personPath(slug), 'Overview', 'overview')}${tab(annualPath(slug), 'Annual review', 'annual')}</nav>`;
 }
 
 // Everything the page shows for one person and one year. Exported for the tests.
@@ -120,7 +120,7 @@ const weekList = (items, figure) => `<ol class="review-list">${items.map((w) => 
 const beside = (w) => `${one(w.mine)} <span class="muted small">team ${one(w.team)}</span>`;
 
 function yearNav(slug, years, year) {
-  return `<nav class="subnav review-years" aria-label="Year">${years.map((y) => `<a href="${escapeHtml(`${annualPath(slug)}?year=${y}`)}"${y === year ? ' aria-current="page"' : ''}>${y}</a>`).join('')}</nav>`;
+  return `<nav class="ds-tabs" aria-label="Year">${years.map((y) => `<a href="${escapeHtml(`${annualPath(slug)}?year=${y}`)}"${y === year ? ' aria-current="page"' : ''}>${y}</a>`).join('')}</nav>`;
 }
 
 export function annualPage(person, review, years, user) {

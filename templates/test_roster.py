@@ -230,6 +230,67 @@ def test_person_gone_from_the_feed_is_past_staff():
     assert doc["people"][gone] == {**previous["people"][gone], "current": False}
 
 
+def test_profile_folder_with_no_crm_record_is_past_staff():
+    # SSW.People keeps "Gary-Kent" in its profile list after the CRM drops him, and builds no page.
+    pages = site()
+    sq = pages[f"{BASE}/sq/d/{CRM_HASH}.json"]["data"]
+    sq["people"]["nodes"].append({"frontmatter": {"id": "id-gary"}, "parent": {"name": "Gary-Kent"}})
+    gary, gareth = key("gary@example.com"), key("gareth@example.com")
+    doc, _ = fetch(data_dir([("Gary Kent", gary), ("Gareth Kent", gareth)]), pages)
+    assert doc["people"][gary] == {"office": None, "role": "Unknown", "jobTitle": None, "sswPeopleSlug": None,
+                                   "current": False, "pastStaffByFolder": True}, doc["people"].get(gary)
+    # Only an exact full name: a namesake by last name stays unknown.
+    assert gareth not in doc["people"], doc["people"].get(gareth)
+    # A CRM record always wins over an orphan folder of the same name.
+    sq["people"]["nodes"].append({"frontmatter": {"id": "id-old"}, "parent": {"name": "Beth-Jones"}})
+    doc, _ = fetch(data_dir([("Beth Jones", key("beth@example.com"))]), pages)
+    assert doc["people"][key("beth@example.com")]["current"] is True
+
+
+def test_orphan_folder_never_overrides_a_crm_namesake():
+    # Two CRM records named Beth Jones block the name match, and an alias email confirms neither.
+    # An old Beth-Jones folder with no CRM record must not then make this person past staff.
+    pages = site()
+    sq = pages[f"{BASE}/sq/d/{CRM_HASH}.json"]["data"]
+    twin = dict(next(n for n in sq["allCRMData"]["nodes"] if n["fullName"] == "Beth Jones"), id="id-beth-2")
+    sq["allCRMData"]["nodes"].append(twin)
+    sq["people"]["nodes"].append({"frontmatter": {"id": "id-old"}, "parent": {"name": "Beth-Jones"}})
+    alias = key("beth.alias@example.com")
+    doc, _ = fetch(data_dir([("Beth Jones", alias)]), pages)
+    assert doc["people"].get(alias, {}).get("current") is not False, doc["people"].get(alias)
+
+
+def test_past_staff_by_folder_is_worked_out_again_each_run():
+    # Last run made Gary past staff by folder. He is now back in the CRM, so this run finds him.
+    gary = key("gary@example.com")
+    previous = {"version": 1, "fetchedAt": "x", "people": {gary: {
+        "office": None, "role": "Unknown", "jobTitle": None, "sswPeopleSlug": None,
+        "current": False, "pastStaffByFolder": True}}}
+    nodes = NODES + [crm("id-gary", "Gary Kent", "Perth")]
+    folders = {**FOLDERS, "id-gary": "Gary-Kent"}
+    doc, _ = fetch(data_dir([("Gary Kent", gary)], previous), site(nodes, folders))
+    assert doc["people"][gary]["current"] is True, doc["people"][gary]
+    assert "pastStaffByFolder" not in doc["people"][gary]
+
+
+def test_past_staff_by_folder_is_kept_when_the_folder_goes():
+    # Last run made Gary past staff by folder. SSW.People has since deleted the folder too.
+    gary = key("gary@example.com")
+    entry = {"office": None, "role": "Unknown", "jobTitle": None, "sswPeopleSlug": None,
+             "current": False, "pastStaffByFolder": True}
+    doc, _ = fetch(data_dir([("Gary Kent", gary)], {"version": 1, "fetchedAt": "x", "people": {gary: entry}}))
+    assert doc["people"].get(gary) == entry, doc["people"].get(gary)
+
+
+def test_hyphenated_first_name_matches_its_profile_folder():
+    pages = site()
+    sq = pages[f"{BASE}/sq/d/{CRM_HASH}.json"]["data"]
+    sq["people"]["nodes"].append({"frontmatter": {"id": "id-mj"}, "parent": {"name": "Mary-Jane-Smith"}})
+    mj = key("mj@example.com")
+    doc, _ = fetch(data_dir([("Mary-Jane Smith", mj)]), pages)
+    assert doc["people"].get(mj, {}).get("pastStaffByFolder") is True, doc["people"].get(mj)
+
+
 def test_name_key_merged_into_email_key_is_not_looked_up_twice():
     beth = key("beth@example.com")
     root = data_dir([("Beth Jones", beth)])

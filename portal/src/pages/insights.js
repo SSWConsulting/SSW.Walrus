@@ -1,5 +1,7 @@
 import { avatar, escapeHtml, noHistoryPage } from '../views.js';
 import { readingDb, segmentMatcher } from './stub.js';
+import { alumniForm, alumniKeys, showAlumni } from './alumni.js';
+import { personKey } from './people.js';
 import {
   answersOf, barList, baseLabel, choiceDistribution, dmy, naOptionsOf, nothingToCount, isChoice, isStructured, optionOrder, page, parseJson,
   questionTitle, ratingDistribution, ratingTop,
@@ -22,12 +24,19 @@ const MIN_ANSWERED = 10;
 const MIN_SHARED = 15;
 // Below half the time in agreement, a pair is not "twins".
 const MIN_TWIN_AGREEMENT = 0.5;
+// The warehouse's own gap thresholds (stats.py). The page applies them again when it counts a gap
+// without past staff.
+const MIN_GAP_PEOPLE = 2;
+const MIN_GAP_WEEKS = 2;
 const UNKNOWN = 'Unknown';
 const LENSES = { office: 'Office', role: 'Role' };
 
-function peopleMap(db) {
+// Everyone a section may name or count. Past staff are left out unless `hide` is empty. Contrarians,
+// twins, the lenses and gap examples skip anyone not in this map. Topic gaps count again without
+// the hidden people.
+function peopleMap(db, hide = new Set()) {
   return new Map(db.prepare('SELECT person_key, display_name, name_slug, photo_url, office, role FROM people').all()
-    .map((p) => [p.person_key, p]));
+    .filter((p) => !hide.has(p.person_key)).map((p) => [p.person_key, p]));
 }
 
 function questionMap(db) {
@@ -54,11 +63,19 @@ ${inner}
 
 const emptyNote = (text) => `<p class="card muted">${escapeHtml(text)}</p>`;
 
-function contrarians(db, people, questions) {
-  const rows = db.prepare(`
+// The empty note for a section whose only rows are past staff, with a link that shows them.
+function allLeftNote(text, url, hash) {
+  const href = new URL(url);
+  href.searchParams.set('alumni', 'show');
+  href.hash = hash;
+  return `<p class="card muted">${escapeHtml(text)} <a href="${escapeHtml(href.pathname + href.search + href.hash)}">Show alumni</a></p>`;
+}
+
+function contrarians(db, people, questions, hidden, url) {
+  const ranked = db.prepare(`
     SELECT person_key, answered, minority, score, examples_json FROM stats_contrarian
-    WHERE answered >= ? AND minority > 0 ORDER BY score DESC, minority DESC, person_key`).all(MIN_ANSWERED)
-    .filter((r) => people.has(r.person_key)).slice(0, TOP_CONTRARIANS);
+    WHERE answered >= ? AND minority > 0 ORDER BY score DESC, minority DESC, person_key`).all(MIN_ANSWERED);
+  const rows = ranked.filter((r) => people.has(r.person_key)).slice(0, TOP_CONTRARIANS);
   const items = rows.map((r) => {
     const p = people.get(r.person_key);
     const examples = parseJson(r.examples_json, [])
@@ -72,20 +89,24 @@ ${examples ? `<ul class="examples">${examples}</ul>` : ''}</li>`;
   }).join('');
   return sectionHtml('contrarians', 'Contrarians',
     `People who most often pick an answer that fewer than 1 in 4 of the team picked, on choice and rating questions. Someone is ranked once they have answered ${MIN_ANSWERED} or more.`,
-    items ? `<ol class="ranks">${items}</ol>` : emptyNote('Nobody has answered enough questions to be ranked yet.'));
+    items ? `<ol class="ranks">${items}</ol>`
+      : ranked.some((r) => hidden.has(r.person_key)) ? allLeftNote('Everyone ranked here has left SSW.', url, 'contrarians')
+      : emptyNote('Nobody has answered enough questions to be ranked yet.'));
 }
 
-function twins(db, people) {
-  const rows = db.prepare(`
+function twins(db, people, hidden, url) {
+  const ranked = db.prepare(`
     SELECT person_key, other_key, shared, agreement FROM stats_twins
     WHERE person_key < other_key AND shared >= ? AND agreement >= ?
-    ORDER BY agreement DESC, shared DESC, person_key, other_key`).all(MIN_SHARED, MIN_TWIN_AGREEMENT)
-    .filter((r) => people.has(r.person_key) && people.has(r.other_key)).slice(0, TOP_TWINS);
+    ORDER BY agreement DESC, shared DESC, person_key, other_key`).all(MIN_SHARED, MIN_TWIN_AGREEMENT);
+  const rows = ranked.filter((r) => people.has(r.person_key) && people.has(r.other_key)).slice(0, TOP_TWINS);
   const items = rows.map((r) => `<li class="rank"><div class="rank-head"><span class="pair">${personLink(people.get(r.person_key))}<span class="muted">&amp;</span>${personLink(people.get(r.other_key))}</span></div>
 <p class="small muted">Same answer on ${Math.round(r.agreement * 100)}% of the ${r.shared} questions they both answered.</p></li>`).join('');
   return sectionHtml('twins', 'Opinion twins',
     `Pairs who most often give the same answer, out of at least ${MIN_SHARED} choice or rating questions they both answered.`,
-    items ? `<ol class="ranks">${items}</ol>` : emptyNote('No pair has answered enough of the same questions yet.'));
+    items ? `<ol class="ranks">${items}</ol>`
+      : ranked.some((r) => hidden.has(r.person_key) || hidden.has(r.other_key)) ? allLeftNote('Every ranked pair includes someone who has left SSW.', url, 'twins')
+      : emptyNote('No pair has answered enough of the same questions yet.'));
 }
 
 // Which lenses have data: a lens needs at least one person with a real (not Unknown) value.
@@ -112,7 +133,7 @@ function findWeek(weeks, text) {
   }) || null;
 }
 
-function lenses(db, people, questions, url) {
+function lenses(db, people, questions, url, hidden = new Set()) {
   const available = availableLenses(people);
   if (!available.length) return '';
   const params = url.searchParams;
@@ -174,6 +195,7 @@ function lenses(db, people, questions, url) {
 <label class="lens-survey"><span>Survey</span><input type="search" name="survey" list="lens-weeks" value="${escapeHtml(surveyValue)}" placeholder="Type a topic or a date, such as 11/12" autocomplete="off" data-autosubmit data-select-on-focus></label>
 <datalist id="lens-weeks">${weekOptions}</datalist>
 ${shownWeek ? `<input type="hidden" name="from" value="${escapeHtml(shownWeek.weekId)}">` : ''}
+${showAlumni(url) ? '<input type="hidden" name="alumni" value="show">' : ''}
 ${questionOptions ? `<label class="lens-question"><span>Question</span><select name="qid" data-autosubmit>${questionOptions}</select></label>` : ''}
 <label><span>Split</span><select name="by" data-autosubmit>${lensOptions}</select></label>
 <button type="submit">Show</button>
@@ -185,7 +207,8 @@ ${questionOptions ? `<label class="lens-question"><span>Question</span><select n
   } else if (!chosen) {
     result = emptyNote('Pick a question to see its answers split by office or role.');
   } else {
-    const answers = answersOf(db, chosen.week_id, chosen.qid).filter((a) => people.has(a.person_key));
+    const answered = answersOf(db, chosen.week_id, chosen.qid);
+    const answers = answered.filter((a) => people.has(a.person_key));
     const groups = new Map();
     for (const a of answers) {
       const value = people.get(a.person_key)[by];
@@ -213,18 +236,35 @@ ${d.base ? barList(d.rows) : nothingToCount}
     ].join('');
     result = `<p class="qtext">${questionRef(chosen)}</p>
 <p class="muted small">Each group's percentages are out of the people in that group who answered.${escapeHtml(note)}</p>
-${cols ? `<div class="compare-grid cols-${Math.min(ordered.length, 4)}">${cols}</div>` : emptyNote('Nobody answered this question.')}`;
+${cols ? `<div class="compare-grid cols-${Math.min(ordered.length, 4)}">${cols}</div>`
+      : answered.some((a) => hidden.has(a.person_key)) ? allLeftNote('Everyone who answered this question has left SSW.', url, 'lenses')
+      : emptyNote('Nobody answered this question.')}`;
   }
   return sectionHtml('lenses', 'Office & role',
     `Any question's answers split by office or by role, from SSW.People. Anyone without ${available.length > 1 ? 'an office or role' : `a${available[0] === 'office' ? 'n' : ''} ${available[0]}`} on SSW.People is under ${UNKNOWN}.`,
     `${form}${result}`);
 }
 
-function topicGaps(db, people, questions) {
+// A gap counted again without the hidden people, from every [personKey, weekId] that raised it.
+// An older walrus.db has no mentions, so its stored counts stay.
+function recountGap(r, hidden) {
+  const mentions = parseJson(r.mentions_json, []);
+  if (!hidden.size || !Array.isArray(mentions) || !mentions.length) return r;
+  const kept = mentions.filter((m) => Array.isArray(m) && !hidden.has(m[0]));
+  return { ...r, people: new Set(kept.map((m) => m[0])).size, weeks: new Set(kept.map((m) => m[1])).size };
+}
+
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+function topicGaps(db, people, questions, hidden, url) {
   // An example is shown only when it is that person's own stored answer, word for word.
   const answerText = db.prepare('SELECT value_text FROM answers WHERE week_id = ? AND qid = ? AND person_key = ?');
-  const rows = db.prepare('SELECT tag, people, weeks, examples_json FROM stats_topic_gaps ORDER BY people DESC, weeks DESC, tag')
-    .all().slice(0, TOP_GAPS);
+  const hasMentions = db.prepare('PRAGMA table_info(stats_topic_gaps)').all().some((c) => c.name === 'mentions_json');
+  const all = db.prepare(`SELECT tag, people, weeks, examples_json${hasMentions ? ', mentions_json' : ''} FROM stats_topic_gaps`).all();
+  const rows = all.map((r) => recountGap(r, hidden))
+    .filter((r) => r.people >= MIN_GAP_PEOPLE && r.weeks >= MIN_GAP_WEEKS)
+    .sort((a, b) => b.people - a.people || b.weeks - a.weeks || byText(a.tag, b.tag))
+    .slice(0, TOP_GAPS);
   const items = rows.map((r) => {
     const examples = parseJson(r.examples_json, []).filter((e) => {
       if (!e || !people.has(e.personKey) || !questions.has(`${e.weekId}/${e.qid}`)) return false;
@@ -239,22 +279,35 @@ ${examples ? `<ul class="examples">${examples}</ul>` : ''}</li>`;
   }).join('');
   return sectionHtml('gaps', 'Topic gaps',
     'Subjects the team keeps bringing up in written answers that have never had a Chewing the Fat of their own, ranked by how many people mention them.',
-    items ? `<ol class="ranks">${items}</ol>` : emptyNote('No subject has come up often enough yet.'));
+    items ? `<ol class="ranks">${items}</ol>`
+      : all.length && hidden.size ? allLeftNote('Without the people who have left SSW, no subject has come up often enough.', url, 'gaps')
+      : emptyNote('No subject has come up often enough yet.'));
 }
 
 function insightsPage(db, user, url) {
-  const people = peopleMap(db);
+  const show = showAlumni(url);
+  const alumni = alumniKeys(db, personKey(user?.email));
   const questions = questionMap(db);
-  const lensHtml = lenses(db, people, questions, url);
-  const nav = [['contrarians', 'Contrarians'], ['twins', 'Opinion twins'], ...(lensHtml ? [['lenses', 'Office & role']] : []), ['gaps', 'Topic gaps']]
+  const render = (hidden) => {
+    const people = peopleMap(db, hidden);
+    const lensHtml = lenses(db, people, questions, url, hidden);
+    return {
+      lensHtml,
+      html: [contrarians(db, people, questions, hidden, url), twins(db, people, hidden, url), lensHtml,
+        topicGaps(db, people, questions, hidden, url)].join('\n'),
+    };
+  };
+  const shown = render(new Set());
+  // The box shows only when hiding alumni changes what the page says.
+  const hiddenView = alumni.size ? render(alumni) : shown;
+  const view = show ? shown : hiddenView;
+  const nav = [['contrarians', 'Contrarians'], ['twins', 'Opinion twins'], ...(view.lensHtml ? [['lenses', 'Office & role']] : []), ['gaps', 'Topic gaps']]
     .map(([id, label]) => `<a href="#${id}">${label}</a>`).join('');
   const body = `<h1>Insights</h1>
 <p class="lead">Patterns across every stored Chewing the Fat. All numbers are counted from the answers people gave.</p>
 <nav class="subnav">${nav}</nav>
-${contrarians(db, people, questions)}
-${twins(db, people)}
-${lensHtml}
-${topicGaps(db, people, questions)}`;
+${shown.html !== hiddenView.html ? alumniForm(url, show) : ''}
+${view.html}`;
   return page('Insights', body, user, 'insights');
 }
 

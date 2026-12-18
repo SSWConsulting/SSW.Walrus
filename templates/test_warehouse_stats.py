@@ -280,6 +280,15 @@ def test_topic_gaps_exclude_week_topics():
     assert {e["text"] for e in examples} >= {"Aspire for local dev please", "We tried Aspire"}
 
 
+def test_topic_gap_keeps_every_person_and_week_that_raised_it():
+    db = new_db()
+    seed_tags(db, [("2026-01-01", "p1", "Aspire", "a"), ("2026-02-01", "p2", "Aspire", "b"),
+                   ("2026-02-01", "p1", "aspire", "c")])
+    stats.compute_all(db, {})
+    mentions = json.loads(db.execute("SELECT mentions_json FROM stats_topic_gaps").fetchone()[0])
+    assert mentions == [["p1", "2026-01-01"], ["p1", "2026-02-01"], ["p2", "2026-02-01"]], mentions
+
+
 def test_topic_gap_examples_capped_at_5():
     db = new_db()
     seed_tags(db, [(f"2026-0{m}-01", f"p{m}{k}", "Aspire", f"Aspire {m}{k}") for m in range(1, 4) for k in range(3)])

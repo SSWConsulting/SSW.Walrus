@@ -53,13 +53,14 @@ CREATE TABLE topic_tags (week_id TEXT NOT NULL, qid TEXT NOT NULL, person_key TE
 
 -- Code-computed stats. score = minority / answered. agreement in 0..1.
 -- examples_json shapes: contrarian [{weekId,qid,answer,majority,majorityPercent}] (<= 5);
--- topic gaps [{weekId,qid,personKey,text}] (<= 5).
+-- topic gaps [{weekId,qid,personKey,text}] (<= 5). mentions_json: every [personKey, weekId] that raised
+-- the gap, so the portal can count it again without past staff.
 CREATE TABLE stats_contrarian (person_key TEXT PRIMARY KEY, answered INTEGER NOT NULL,
   minority INTEGER NOT NULL, score REAL NOT NULL, examples_json TEXT NOT NULL);
 CREATE TABLE stats_twins (person_key TEXT NOT NULL, other_key TEXT NOT NULL, shared INTEGER NOT NULL,
   agreement REAL NOT NULL, PRIMARY KEY (person_key, other_key));
 CREATE TABLE stats_topic_gaps (tag TEXT PRIMARY KEY, people INTEGER NOT NULL, weeks INTEGER NOT NULL,
-  examples_json TEXT NOT NULL);
+  examples_json TEXT NOT NULL, mentions_json TEXT NOT NULL DEFAULT '[]');
 
 CREATE TABLE build_info (built_at TEXT NOT NULL, week_count INTEGER NOT NULL, roster_at TEXT);
 

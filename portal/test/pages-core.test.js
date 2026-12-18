@@ -323,11 +323,11 @@ test('person page shows their top 3 twins and contrarian moments when ranked', a
   assert.match(html, /Answers most like/);
   const ben = html.indexOf('Ben Carter');
   const chloe = html.indexOf('Chloe Patel');
-  const dan = html.indexOf('Dan Wright');
-  assert.ok(ben > 0 && ben < chloe && chloe < dan, 'ranked by agreement');
-  assert.doesNotMatch(html, /Finn O&#39;Brien/, 'only the top 3');
+  const finnAt = html.indexOf('Finn O&#39;Brien');
+  assert.ok(ben > 0 && ben < chloe && chloe < finnAt, 'ranked by agreement');
+  assert.doesNotMatch(html, /Dan Wright/, 'past staff are never a twin');
   const least = html.indexOf('Least like them');
-  assert.ok(least > dan && html.indexOf('Eve Moreau') > least, 'under 50% is not a twin, only the least alike');
+  assert.ok(least > finnAt && html.indexOf('Eve Moreau') > least, 'under 50% is not a twin, only the least alike');
   assert.match(html, /25% the same over 16 shared questions/);
   assert.match(html, /94% the same over 16 shared questions/);
   assert.match(html, /href="\/people\/ben-carter"/);
@@ -526,4 +526,44 @@ test('history leaves N/A answers out of the choice base, as the dashboards do', 
   const { json } = await get(historyRoutes, '/api/history/ai-cli-tools', { db });
   const feb = json.questions.q2.find((h) => h.weekId === '2026-02-01-ctf-ai');
   assert.deepEqual(feb.summary, { type: 'choice', base: 2, top: [{ option: 'Claude Code', percent: 50 }, { option: 'Copilot CLI', percent: 50 }] });
+});
+
+test('person page always leaves alumni out of twins and least-like, with no box', async () => {
+  const db = fixtureDb();
+  db.exec(`INSERT INTO stats_twins VALUES ('pk_ava','pk_dan',20,0.99), ('pk_eve','pk_dan',20,0.01);`);
+  for (const path of ['/people/ava-nguyen', '/people/ava-nguyen?alumni=show', '/people/eve-moreau']) {
+    const { html } = await get(peopleRoutes, path, { db });
+    assert.doesNotMatch(html, /Dan Wright/, path);
+    assert.doesNotMatch(html, /alumni-filter/, path);
+  }
+});
+
+test('person page says a close match has left SSW only when one did', async () => {
+  // Ava's only twin is Dan (past staff). Eve is still the least alike.
+  let db = fixtureDb();
+  db.exec(`DELETE FROM stats_twins WHERE person_key = 'pk_ava';
+    INSERT INTO stats_twins VALUES ('pk_ava','pk_dan',20,0.9), ('pk_ava','pk_eve',20,0.2);`);
+  let { html } = await get(peopleRoutes, '/people/ava-nguyen', { db });
+  assert.match(html, /Every close match has left SSW\./);
+  assert.doesNotMatch(html, /Nobody gave the same answers/);
+  assert.match(html, /Least like[\s\S]*Eve Moreau/);
+  // Nobody reached the twin mark. Dan is the only row with enough shared questions.
+  db = fixtureDb();
+  db.exec(`DELETE FROM stats_twins WHERE person_key = 'pk_ava';
+    INSERT INTO stats_twins VALUES ('pk_ava','pk_dan',20,0.1);`);
+  ({ html } = await get(peopleRoutes, '/people/ava-nguyen', { db }));
+  assert.doesNotMatch(html, /Every close match has left SSW/);
+  assert.doesNotMatch(html, /id="twins"/);
+  // Nobody reached the twin mark, and a current person is the least alike.
+  db = fixtureDb();
+  db.exec(`DELETE FROM stats_twins WHERE person_key = 'pk_ava';
+    INSERT INTO stats_twins VALUES ('pk_ava','pk_eve',20,0.2);`);
+  ({ html } = await get(peopleRoutes, '/people/ava-nguyen', { db }));
+  assert.match(html, /Nobody gave the same answers more than half the time\./);
+  assert.doesNotMatch(html, /Every close match has left SSW/);
+  // Nobody was left out, so the page does not say anyone was.
+  assert.doesNotMatch(html, /People who have left SSW are not listed/);
+  db.exec("INSERT INTO stats_twins VALUES ('pk_ava','pk_dan',20,0.9)");
+  ({ html } = await get(peopleRoutes, '/people/ava-nguyen', { db }));
+  assert.match(html, /People who have left SSW are not listed\./);
 });

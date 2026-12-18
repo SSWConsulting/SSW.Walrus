@@ -104,7 +104,7 @@ test('People shows 48 cards a page, and your own card only leads page 1', async 
   assert.match(kept, /href="\/people\?q=zed&amp;alumni=show" rel="prev"/);
 });
 
-test('a person page shows 10 weeks missed and 10 blocker weeks, then "Show more"', async () => {
+test('a person page shows 5 weeks missed and 3 blocker weeks, then "Show more"', async () => {
   const db = fixtureDb();
   const eve = db.prepare("SELECT person_key FROM people WHERE name_slug = 'eve-moreau'").get().person_key;
   const ids = addWeeks(db, 24);
@@ -114,11 +114,11 @@ test('a person page shows 10 weeks missed and 10 blocker weeks, then "Show more"
 
   const page = await get('/people/eve-moreau', db);
   const missed = page.slice(page.indexOf('id="missed"'), page.indexOf('</section>', page.indexOf('id="missed"')));
-  assert.equal(count(missed, 'class="card moment"'), 10);
-  assert.match(missed, /href="\/people\/eve-moreau\?missed=20#missed">Show 10 more<\/a> <span class="muted small">10 of \d+ weeks shown/);
+  assert.equal(count(missed, 'class="card moment"'), 5);
+  assert.match(missed, /href="\/people\/eve-moreau\?missed=15#missed">Show 10 more<\/a> <span class="muted small">5 of \d+ weeks shown/);
   const blockers = page.slice(page.indexOf('id="blockers"'), page.indexOf('</section>', page.indexOf('id="blockers"')));
-  assert.equal(count(blockers, 'class="card blocker'), 10);
-  assert.match(blockers, /href="\/people\/eve-moreau\?blocked=20#blockers">Show 10 more<\/a>/);
+  assert.equal(count(blockers, 'class="card blocker'), 3);
+  assert.match(blockers, /href="\/people\/eve-moreau\?blocked=13#blockers">Show 10 more<\/a> <span class="muted small">3 of \d+ weeks shown/);
 
   // One list's "Show more" keeps the other list where it was.
   const more = await get('/people/eve-moreau?missed=20&blocked=30', db);

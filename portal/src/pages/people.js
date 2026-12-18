@@ -18,13 +18,16 @@ const firstName = (name) => String(name || '').replace(/\s*\[[^\]]*\]/g, '').tri
 
 // Cards on one page of /people.
 export const PEOPLE_PER_PAGE = 48;
-// Weeks missed and blocker weeks shown on a person's page before "Show more".
+// Each "Show more" opens LIST_STEP more of a person's list.
 const LIST_STEP = 10;
+// How many of each list a person's page shows before "Show more".
+const LIST_FIRST = { missed: 5, blocked: 3 };
 
-// How many of a person's list to show: ?{param}=N, in steps of LIST_STEP, LIST_STEP at first.
+// How many of a person's list to show: ?{param}=N, LIST_FIRST[param] at first.
 function shownCount(url, param) {
+  const first = LIST_FIRST[param];
   const n = Number(url?.searchParams.get(param));
-  return Number.isInteger(n) && n > LIST_STEP ? Math.min(n, 10000) : LIST_STEP;
+  return Number.isInteger(n) && n > first ? Math.min(n, 10000) : first;
 }
 
 // "Show 10 more" for one list on a person's page. The other lists and the answer filters keep their state.
@@ -134,7 +137,7 @@ const WEEKS_PAGE = 10;
 export function answerFilters(url) {
   const p = url?.searchParams;
   const show = Number.parseInt(p?.get('show') || '', 10);
-  const lists = ['missed', 'blocked'].filter((k) => shownCount(url, k) > LIST_STEP).map((k) => [k, String(shownCount(url, k))]);
+  const lists = Object.keys(LIST_FIRST).filter((k) => shownCount(url, k) > LIST_FIRST[k]).map((k) => [k, String(shownCount(url, k))]);
   return {
     lists,
     q: (p?.get('q') || '').trim().slice(0, 100),

@@ -49,7 +49,6 @@ COPY --chown=appuser:appuser templates/ ./templates/
 # rebuild-warehouse.js (walrus.db after each run) and rerender-dashboards.js live here.
 COPY --chown=appuser:appuser scripts/ ./scripts/
 COPY --chown=appuser:appuser .claude/ ./.claude/
-COPY --chown=appuser:appuser CLAUDE.md Agents.md ./
 
 # Ensure entrypoint is executable
 RUN chmod +x entrypoint.sh

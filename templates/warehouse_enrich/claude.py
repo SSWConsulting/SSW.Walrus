@@ -22,8 +22,8 @@ class AITimeout(Exception):
 
 def subprocess_runner(args, prompt, timeout=CALL_TIMEOUT_S):
     """Run the CLI with the prompt on stdin; return its stdout. It runs from the
-    temp folder so no project CLAUDE.md (the survey-analysis instructions) is
-    loaded into a labelling call."""
+    temp folder so no project instructions (AGENTS.md, .claude/) are loaded
+    into a labelling call."""
     try:
         proc = subprocess.run(args, input=prompt, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=timeout, cwd=tempfile.gettempdir())

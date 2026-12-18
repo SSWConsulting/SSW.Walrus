@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { auDate, avatar, escapeHtml, noHistoryPage, pager, paginate, shell } from '../views.js';
 import { segmentMatcher } from './stub.js';
 import { alumniBox, alumniKeys, showAlumni as showAlumniOf } from './alumni.js';
-import { peopleTabs } from './annual-review.js';
+import { personTabs } from './annual-review.js';
 
 // /people — everyone who has answered a CTF, the signed-in person first; /people/{nameSlug} — one
 // person across every week: the latest CTF next to the team, opinion twins and the person least
@@ -106,7 +106,7 @@ function indexPage(people, user, q, showAlumni = false, url = null) {
     : '';
   const empty = needle ? '<p class="muted">Nobody matches that search.</p>' : '<p class="muted">Nobody yet.</p>';
   return shell('People',
-    `<h1>People</h1><p class="lead">Everyone who has answered a Chewing the Fat. Open a person to see their answers week by week.</p>${peopleTabs('people')}`
+    `<h1>People</h1><p class="lead">Everyone who has answered a Chewing the Fat. Open a person to see their answers week by week.</p>`
     + search + (note ? `<p class="muted small search-note">${note}</p>` : '') + (shown.length ? `<div class="grid people-grid">${cards}</div>${pager(paged, url, 'people')}` : empty),
     user, STYLES);
 }
@@ -414,7 +414,7 @@ function personPage(db, person, user, url = null) {
     + (streak > 1 ? ` · ${escapeHtml(streak)} in a row` : '')
     + `${profile}</p></div></div>`;
   return shell(person.display_name,
-    `<nav class="subnav"><a href="/people">All people</a></nav>${head}`
+    `<nav class="subnav"><a href="/people">All people</a></nav>${head}${personTabs(person.name_slug, 'overview')}`
     + (allWeeks.length && since.length ? latestSection(db, allWeeks[0], key, who) : '')
     + twinsSection(twins, least, you, allTwins.length > 0 && twins.length === 0,
       [...allTwins, ...allLowest].some((t) => alumni.has(t.other_key)))

@@ -10,7 +10,8 @@ const USER = { email: 'tester@ssw.com.au', name: 'Tester' };
 //   2026-05-02  Ava 5  Ben 4  Chloe 4  Dan 3  Eve 2           avg 3.6, 5 responses
 //   2026-08-14  Ava 4  Ben 5  Chloe 3  Dan 5  Eve 2  Finn 4   avg 3.8, 6 responses
 //   2026-11-27  Ava 5  Ben 5  Chloe 5  Dan 4  Eve 4  Finn 5   avg 4.7, 6 responses
-// 2026: 69 / 17 ratings = 4.1. Dan is past staff (current = 0) in the fixture.
+// 2025-06-06: Ava 3, Ben 3. Ava's first CTF is that one, so all four 2026 weeks count for her;
+// Finn's first is 2026-08-14, so 2026-05-02 does not count against him.
 function reviewDb() {
   const db = fixtureDb();
   db.exec(`
@@ -48,100 +49,87 @@ const section = (html, id) => {
   return html.slice(start, html.indexOf('</section>', start));
 };
 const topicsIn = (html) => [...html.matchAll(/<a href="\/[^"]+\/">([^<]+)<\/a>/g)].map((m) => m[1]);
-const namesIn = (html) => [...html.matchAll(/class="review-person"[^>]*>.*?<span>([^<]+)<\/span>/g)].map((m) => m[1]);
+const statsOf = (html) => [...html.matchAll(/review-stat-value">([^<]+)<\/span><span class="muted small">([^<]+)</g)].map((m) => `${m[1]} | ${m[2]}`);
 
-test('/people and the annual review share a tab bar', async () => {
-  const people = await get('/people');
-  assert.match(people.html, /<a href="\/people" aria-current="page">Everyone<\/a><a href="\/people\/annual-review">Annual review<\/a>/);
-  const review = await get('/people/annual-review');
+test('a person\'s page and their annual review share a tab bar; /people has none', async () => {
+  const overview = await get('/people/ava-nguyen');
+  assert.match(overview.html, /<a href="\/people\/ava-nguyen" aria-current="page">Overview<\/a><a href="\/people\/ava-nguyen\/annual-review">Annual review<\/a>/);
+  const review = await get('/people/ava-nguyen/annual-review');
   assert.equal(review.status, 200);
-  assert.match(review.html, /<a href="\/people">Everyone<\/a><a href="\/people\/annual-review" aria-current="page">Annual review<\/a>/);
+  assert.match(review.html, /<a href="\/people\/ava-nguyen">Overview<\/a><a href="\/people\/ava-nguyen\/annual-review" aria-current="page">Annual review<\/a>/);
+  assert.doesNotMatch((await get('/people')).html, /Annual review/);
 });
 
-test('the annual review is not taken for a person called "annual-review"', () => {
-  assert.equal(matchRoute('/people/annual-review').route.name, 'annual-review');
+test('the route takes the person from the address', () => {
+  assert.equal(matchRoute('/people/ava-nguyen/annual-review').route.name, 'annual-review');
+  assert.equal(matchRoute('/people/ava-nguyen/annual-review/').params.nameSlug, 'ava-nguyen');
   assert.equal(matchRoute('/people/ava-nguyen').route.name, 'people');
 });
 
-test('shows the latest year with ratings, and the same totals as the Power BI report', async () => {
-  const { html } = await get('/people/annual-review');
-  assert.match(html, /<title>Walrus - Annual review 2026<\/title>/);
-  assert.match(html, /4\.1 \/ 5<\/span><span class="muted small">Average value/);
-  assert.match(html, />3<\/span><span class="muted small">Chewing the Fats rated in 2026/);
-  // (5 + 6 + 6) / 3 = 5.67, a whole number.
-  assert.match(html, />6<\/span><span class="muted small">Average responses/);
-  assert.match(html, />17<\/span><span class="muted small">Value ratings/);
-  assert.match(html, /1 Chewing the Fat in 2026 had no value question and is not counted/);
-  assert.match(html, /aria-label="Year"><a href="[^"]*year=2026" aria-current="page">2026<\/a><a href="[^"]*year=2025">2025<\/a>/);
+test('the latest year: answered, value given next to the team, written, quoted, blocked', async () => {
+  const { html } = await get('/people/ava-nguyen/annual-review');
+  assert.match(html, /<title>Walrus - Ava Nguyen - Annual review 2026<\/title>/);
+  // 4 CTFs in 2026; she missed the one with no value question.
+  // Her ratings 5, 4, 5 = 4.7. The team over the same three CTFs: 69 / 17 = 4.1.
+  assert.deepEqual(statsOf(html), [
+    '3 of 4 | Chewing the Fats answered in 2026',
+    '4.7 / 5 | Average value given (team 4.1)',
+    '1 | Written answers',
+    '1 | Quoted on the dashboards',
+    '0 | Weeks blocked',
+  ]);
+  assert.match(html, /aria-label="Year"><a href="\/people\/ava-nguyen\/annual-review\?year=2026" aria-current="page">2026<\/a><a href="[^"]*year=2025">2025<\/a>/);
 });
 
-test('best and lowest, above the raters’ usual, and most divided', async () => {
-  const { html } = await get('/people/annual-review');
-  const best = section(html, 'best');
-  // Three CTFs: one each, so the lists never share a CTF.
-  const [highest, lowest] = best.split('<h3>Lowest</h3>');
+test('highest and lowest, most different from the team, quotes, missed weeks and every rating', async () => {
+  const { html } = await get('/people/ava-nguyen/annual-review');
+  // Three rated CTFs: one each. November and May are both 5; November's higher team average puts it first.
+  const [highest, lowest] = section(html, 'rated').split('<h3>Lowest</h3>');
   assert.deepEqual(topicsIn(highest), ['AI CLI tools (again)']);
-  assert.match(highest, /4\.7 <span class="muted small">from 6/);
-  assert.deepEqual(topicsIn(lowest), ['AI CLI tools']);
-  assert.match(lowest, /3\.6 <span class="muted small">from 5/);
-  // Usual ratings: Ava 4.7, Ben 4.7, Chloe 4.0, Dan 4.0, Eve 2.7 (Finn has 2, too few).
-  // November against them: +0.3 +0.3 +1.0 0 +1.3 = +0.6. The other two are below usual.
-  const above = section(html, 'above-usual');
-  assert.deepEqual(topicsIn(above), ['AI CLI tools (again)']);
-  assert.match(above, /\+0\.6 <span class="muted small">above usual/);
-  const divided = section(html, 'divided');
-  assert.deepEqual(topicsIn(divided), ['.NET Aspire', 'AI CLI tools', 'AI CLI tools (again)']);
-  assert.match(divided, /5: 2 · 4: 2 · 3: 1 · 2: 1 · 1: 0/);
+  assert.match(highest, /5\.0 <span class="muted small">team 4\.7/);
+  assert.deepEqual(topicsIn(lowest), ['.NET Aspire']);
+  // |5 - 3.6| = 1.4, |5 - 4.67| = 0.3, |4 - 3.83| = 0.2.
+  const differed = section(html, 'differed');
+  assert.deepEqual(topicsIn(differed), ['AI CLI tools', 'AI CLI tools (again)', '.NET Aspire']);
+  assert.match(differed, /\+1\.4 <span class="muted small">5\.0 vs team 3\.6/);
+  assert.match(section(html, 'quotes'), /I run Claude Code for every PR now, and Bicep templates too\./);
+  assert.deepEqual(topicsIn(section(html, 'missed')), ['A week with no value question']);
+  const ratings = section(html, 'ratings');
+  assert.deepEqual(topicsIn(ratings), ['AI CLI tools (again)', '.NET Aspire', 'AI CLI tools']);
+  assert.match(ratings, /<th class="num">Ava<\/th><th class="num">Team<\/th>/);
 });
 
-test('every CTF in the year, by value at first, and sortable', async () => {
-  let ctfs = section((await get('/people/annual-review')).html, 'ctfs');
-  assert.deepEqual(topicsIn(ctfs), ['AI CLI tools (again)', '.NET Aspire', 'AI CLI tools']);
-  assert.match(ctfs, /<tr class="total"><th>Total<\/th><th class="num">4\.1<\/th><th class="num">17<\/th><\/tr>/);
-  assert.match(ctfs, /<th class="num" aria-sort="descending">Average value<\/th>/);
-  ctfs = section((await get('/people/annual-review?sort=date')).html, 'ctfs');
-  assert.deepEqual(topicsIn(ctfs), ['AI CLI tools (again)', '.NET Aspire', 'AI CLI tools']);
-  ctfs = section((await get('/people/annual-review?sort=responses')).html, 'ctfs');
-  assert.equal(topicsIn(ctfs).at(-1), 'AI CLI tools');
-  // A sort link keeps the year.
-  ctfs = section((await get('/people/annual-review?year=2026&psort=value')).html, 'ctfs');
-  assert.match(ctfs, /href="\/people\/annual-review\?year=2026&amp;psort=value&amp;sort=date#ctfs"/);
-});
-
-test('everyone who rated: most CTFs first, past staff hidden until asked', async () => {
-  let raters = section((await get('/people/annual-review')).html, 'raters');
-  // Five rated 3 CTFs (Dan is past staff), Finn rated 2. Ties go to the higher average.
-  assert.deepEqual(namesIn(raters), ['Ava Nguyen', 'Ben Carter', 'Chloe Patel', 'Eve Moreau', 'Finn O&#39;Brien']);
-  assert.match(raters, /Hide alumni \(1\)/);
-  raters = section((await get('/people/annual-review?alumni=show')).html, 'raters');
-  assert.ok(namesIn(raters).includes('Dan Wright'));
-  raters = section((await get('/people/annual-review?psort=value')).html, 'raters');
-  assert.deepEqual(namesIn(raters).slice(0, 2), ['Ava Nguyen', 'Ben Carter']);
-  assert.equal(namesIn(raters).at(-1), 'Eve Moreau');
-  assert.match(raters, /Eve Moreau<\/span><\/a><\/td><td class="num">2\.7<\/td><td class="num">3<\/td>/);
+test('weeks before a person\'s first CTF are not missed, and Other answers are not blocks', async () => {
+  const finn = (await get('/people/finn-obrien/annual-review')).html;
+  assert.equal(statsOf(finn)[0], '2 of 3 | Chewing the Fats answered in 2026');
+  assert.match(finn, /Finn&#39;s rating of each Chewing the Fat/);
+  assert.equal(statsOf((await get('/people/dan-wright/annual-review')).html).at(-1), '2 | Weeks blocked');
+  assert.equal(statsOf((await get('/people/eve-moreau/annual-review')).html).at(-1), '0 | Weeks blocked');
 });
 
 test('another year shows only that year', async () => {
-  const { html } = await get('/people/annual-review?year=2025');
-  assert.deepEqual(topicsIn(section(html, 'ctfs')), ['Last year&#39;s topic']);
-  assert.match(html, /3\.0 \/ 5/);
-  // Two CTFs or fewer: no best and lowest, no spread with under 3 ratings.
-  assert.doesNotMatch(html, /id="best"|id="divided"|id="above-usual"/);
-  // A year that has no ratings falls back to the latest.
-  assert.match((await get('/people/annual-review?year=1999')).html, /Annual review 2026/);
+  const { html } = await get('/people/ava-nguyen/annual-review?year=2025');
+  assert.equal(statsOf(html)[0], '1 of 1 | Chewing the Fats answered in 2025');
+  assert.deepEqual(topicsIn(section(html, 'ratings')), ['Last year&#39;s topic']);
+  // One rated CTF, the same as the team: no highest and lowest, nothing different.
+  assert.doesNotMatch(html, /id="rated"|id="differed"|id="quotes"/);
+  assert.match(section(html, 'missed'), /None\. Ava answered every Chewing the Fat in 2025\./);
+  // A year they did not answer falls back to the latest.
+  assert.match((await get('/people/ava-nguyen/annual-review?year=1999')).html, /Annual review 2026/);
 });
 
-test('no value question anywhere, and no walrus.db', async () => {
-  const none = await get('/people/annual-review', fixtureDb());
-  assert.equal(none.status, 200);
-  assert.match(none.html, /No Chewing the Fat has a value rating yet/);
-  const noDb = await get('/people/annual-review', null);
-  assert.match(noDb.html, /No history yet/);
+test('no value question, an unknown person, and no walrus.db', async () => {
+  const plain = await get('/people/ava-nguyen/annual-review', fixtureDb());
+  assert.equal(plain.status, 200);
+  assert.doesNotMatch(plain.html, /Average value given|id="ratings"/);
+  assert.match(plain.html, /Chewing the Fats answered in 2026/);
+  assert.equal((await get('/people/nobody/annual-review')).status, 404);
+  assert.match((await get('/people/ava-nguyen/annual-review', null)).html, /No history yet/);
 });
 
 test('no email addresses and no inline styles', async () => {
-  const { html } = await get('/people/annual-review?alumni=show');
+  const { html } = await get('/people/dan-wright/annual-review');
   const body = html.slice(html.indexOf('<main'));
-  assert.doesNotMatch(body.replace(USER.email, ''), /@/);
+  assert.doesNotMatch(body, /@/);
   assert.doesNotMatch(html, /style=/);
 });

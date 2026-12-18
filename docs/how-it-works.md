@@ -392,6 +392,25 @@ Each dashboard used to be an island: its structured data died with the job's con
 Every week is now kept, so the portal can look across weeks (people, compare, rules,
 insights) and every past dashboard can be re-rendered when the template changes.
 
+### Annual review (`/people/annual-review`)
+
+A tab on People that replaces the "Chewing The Fat Value" Power BI report. For one year (the latest
+by default, `?year=` for another) it shows:
+
+- the totals: the average value rating, the CTFs rated, the average responses and the ratings;
+- the best and lowest-rated CTFs, up to 5 of each and never the same CTF in both;
+- **Rated above their raters' usual**: each rating minus that person's own average for the year
+  (people with 3 or more ratings), averaged per CTF. A CTF that strict raters liked ranks high;
+- **Most divided**: the widest spread of ratings (standard deviation), with the count of each score;
+- every CTF with its average and responses, and everyone who rated with the average they gave and
+  how many CTFs they rated. Column headings sort (`?sort=`, `?psort=`). Past staff are hidden
+  unless asked for, as on the other portal pages.
+
+"Value" is the form's "rate the value of this week's task" rating: a question the warehouse tags
+`about = 'task'` (the first one in form order, when a form has two). A week with no such question
+is counted in a note, not averaged. Walrus keeps only a person's last submission, so its counts can
+be a little lower than the Power BI report's.
+
 ### What is kept, and where
 
 In the dashboard storage account (`sawalrus<env>web`), next to `reports`:

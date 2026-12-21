@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Walrus">
   <title>Walrus</title>
   <!-- The class names are hooks for the dashboard's hover animation: walrus-jaw parts chomp,
-       walrus-eye parts squint. As a favicon or <img> they do nothing. -->
+       walrus-eye parts squint, and each walrus-pupil follows the pointer. As a favicon or <img> they do nothing. -->
   <!-- tusks (drawn first so the muzzle overlaps their roots) -->
   <g class="walrus-jaw">
     <path d="M22.6 38c-.6 9 .6 16.4 4.6 22.6 2.6-6 3.6-13.4 3.4-22.6Z" fill="#F4EEDF" stroke="#333333" stroke-width="2" stroke-linejoin="round"/>
@@ -12,11 +12,11 @@
   <!-- eyes -->
   <g class="walrus-eye">
     <circle cx="22" cy="22.5" r="3.2" fill="#ffffff"/>
-    <circle cx="22.9" cy="23.1" r="1.6" fill="#333333"/>
+    <circle class="walrus-pupil" cx="22.9" cy="23.1" r="1.6" fill="#333333"/>
   </g>
   <g class="walrus-eye">
     <circle cx="42" cy="22.5" r="3.2" fill="#ffffff"/>
-    <circle cx="42.9" cy="23.1" r="1.6" fill="#333333"/>
+    <circle class="walrus-pupil" cx="42.9" cy="23.1" r="1.6" fill="#333333"/>
   </g>
   <g class="walrus-jaw">
     <!-- muzzle -->

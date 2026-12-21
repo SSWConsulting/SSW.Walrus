@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { auDate, avatar, escapeHtml, noHistoryPage, pager, paginate, shell } from '../views.js';
 import { segmentMatcher } from './stub.js';
-import { alumniBox, alumniKeys, showAlumni as showAlumniOf } from './alumni.js';
+import { alumniBox, alumniForm, alumniKeys, showAlumni as showAlumniOf } from './alumni.js';
 import { personTabs } from './annual-review.js';
 
 // /people — everyone who has answered a CTF, the signed-in person first; /people/{nameSlug} — one
@@ -250,21 +250,25 @@ function blockersSection(rows, url = null) {
   return `<section class="person-section" id="blockers"><h2>Blocker history</h2><p class="lead muted">From each week's "Are you blocked?" question, newest first. Answers typed into "Other" are shown as written and not counted as blocked.</p><div class="stack">${cards}</div>${showMore(url, 'blocked', Math.min(show, rows.length), rows.length, 'weeks', 'blockers')}</section>`;
 }
 
-const twinCard = (t) => `<a class="card twin person-link" href="${personHref(t.name_slug)}">${avatar(t.display_name, t.photo_url, 48)}`
-  + `<span class="facts"><strong>${escapeHtml(t.display_name)}</strong>`
+const twinCard = (t, alumni = new Set()) => `<a class="card twin person-link" href="${personHref(t.name_slug)}">${avatar(t.display_name, t.photo_url, 48)}`
+  + `<span class="facts"><strong>${escapeHtml(t.display_name)}${alumni.has(t.other_key) ? ' <span class="tag">Alumni</span>' : ''}</strong>`
   + `<span class="muted small">${percent(t.agreement)}% the same over ${escapeHtml(plural(t.shared, 'shared question', 'shared questions'))}</span></span></a>`;
 
 // twins: the top 3 at TWIN_MIN or more. least: the lowest agreement, when it is not one of them.
-// twinsHidden: there were twins at TWIN_MIN or more, all of them past staff.
-// leftOut: someone in twins or "least like" was left out because they have left SSW.
-function twinsSection(twins, least, you, twinsHidden = false, leftOut = false) {
+// closest: when every twin has left SSW, the top 3 people still at SSW, under TWIN_MIN.
+// box: the "Hide alumni" form, when alumni are hidden here or shown on request.
+function twinsSection({ twins, least, closest, you, twinsHidden, box, alumni }) {
   if (!twins.length && !least && !twinsHidden) return '';
+  const card = (t) => twinCard(t, alumni);
+  const them = you ? 'you' : 'them';
   return `<section class="person-section" id="twins"><h2>Answers most like${you ? ' you' : ''}</h2>`
-    + `<p class="lead muted">Opinion twins: who most often gave the same answers on the structured questions ${you ? 'you' : 'they'} both answered.${leftOut ? ' People who have left SSW are not listed.' : ''}</p>`
-    + (twins.length ? `<div class="grid">${twins.map(twinCard).join('')}</div>`
-      : twinsHidden ? '<p class="muted small">Every close match has left SSW.</p>'
+    + `<p class="lead muted">Opinion twins: who most often gave the same answers on the structured questions ${you ? 'you' : 'they'} both answered.</p>`
+    + box
+    + (twins.length ? `<div class="grid">${twins.map(card).join('')}</div>`
+      : twinsHidden ? '<p class="muted small">Every close match has left SSW. Untick &ldquo;Hide alumni&rdquo; to see them.</p>'
+        + (closest.length ? `<h3 class="sub">Closest of the people still at SSW</h3><div class="grid">${closest.map(card).join('')}</div>` : '')
       : '<p class="muted small">Nobody gave the same answers more than half the time.</p>')
-    + (least ? `<h3 class="sub">Least like ${you ? 'you' : 'them'}</h3><div class="grid">${twinCard(least)}</div>` : '')
+    + (least ? `<h3 class="sub">Least like ${them}</h3><div class="grid">${card(least)}</div>` : '')
     + '</section>';
 }
 
@@ -381,19 +385,31 @@ function personPage(db, person, user, url = null) {
   const blockers = db.prepare(`SELECT b.severity, b.blocked_by, b.detail, b.needs_review, w.topic, w.survey_date
     FROM blockers b JOIN weeks w ON w.week_id = b.week_id
     WHERE b.person_key = ? ORDER BY w.survey_date DESC, w.week_id DESC`).all(key);
-  // Past staff are always left out of twins and "least like": a match with someone who has left is
-  // rarely useful, and old weeks are full of them. The CTF dashboards still show everyone.
+  // Past staff are left out of twins and "least like" unless ?alumni=show: a match with someone who has
+  // left is rarely useful, and old weeks are full of them. The CTF dashboards still show everyone.
   const alumni = alumniKeys(db, personKey(user?.email));
+  const showAlumni = showAlumniOf(url);
   const allTwins = db.prepare(`SELECT t.other_key, t.shared, t.agreement, p.display_name, p.name_slug, p.photo_url
     FROM stats_twins t JOIN people p ON p.person_key = t.other_key
     WHERE t.person_key = ? AND t.agreement >= ? ORDER BY t.agreement DESC, t.shared DESC, p.display_name`).all(key, TWIN_MIN);
   const allLowest = db.prepare(`SELECT t.other_key, t.shared, t.agreement, p.display_name, p.name_slug, p.photo_url
     FROM stats_twins t JOIN people p ON p.person_key = t.other_key
     WHERE t.person_key = ? AND t.shared >= ? ORDER BY t.agreement ASC, t.shared DESC, p.display_name`).all(key, MIN_SHARED);
-  const kept = (rows) => rows.filter((t) => !alumni.has(t.other_key));
+  const kept = (rows) => (showAlumni ? rows : rows.filter((t) => !alumni.has(t.other_key)));
   const twins = kept(allTwins).slice(0, 3);
+  const twinsHidden = allTwins.length > 0 && twins.length === 0;
   const lowest = kept(allLowest)[0];
   const least = lowest && !twins.some((t) => t.name_slug === lowest.name_slug) ? lowest : null;
+  const closest = twinsHidden
+    ? kept(allLowest).filter((t) => t !== least)
+      .sort((a, b) => b.agreement - a.agreement || b.shared - a.shared).slice(0, 3)
+    : [];
+  // The alumni that unticking the box would add: the top 3 twins and the least alike of everyone.
+  const hiddenCount = new Set([...allTwins.slice(0, 3), ...allLowest.slice(0, 1)]
+    .filter((t) => alumni.has(t.other_key)).map((t) => t.other_key)).size;
+  const twinsBox = showAlumni || hiddenCount
+    ? alumniForm(url, showAlumni, { count: showAlumni ? 0 : hiddenCount, hash: '#twins' })
+    : '';
   const allWeeks = db.prepare('SELECT week_id, topic, survey_date, dashboard_slug, response_count FROM weeks ORDER BY survey_date DESC, week_id DESC').all();
   const answered = new Set(answers.map((a) => a.week_id));
   const { since, missed, streak } = attendance(allWeeks, answered);
@@ -419,8 +435,7 @@ function personPage(db, person, user, url = null) {
   return shell(person.display_name,
     `<nav class="subnav"><a href="/people">All people</a></nav>${head}${personTabs(person.name_slug, 'overview')}`
     + (allWeeks.length && since.length ? latestSection(db, allWeeks[0], key, who) : '')
-    + twinsSection(twins, least, you, allTwins.length > 0 && twins.length === 0,
-      [...allTwins, ...allLowest].some((t) => alumni.has(t.other_key)))
+    + twinsSection({ twins, least, closest, you, twinsHidden, box: twinsBox, alumni })
     + contrarianSection(contrarian, weeks, questions, you ? { whose: 'your', heading: 'Where you went against the team' } : {})
     + missedSection(missed, since, who, url)
     + blockersSection(blockers, url) + answersSection(answers, person.name_slug, filters, allWeeks.length && answered.has(allWeeks[0].week_id) ? allWeeks[0].week_id : null),

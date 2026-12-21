@@ -262,6 +262,19 @@ test('the portal walrus mark is the same file as the dashboards', async () => {
   assert.equal(portal, dashboards, 'copy templates/assets/walrus-logo.svg to portal/public/');
 });
 
+test('the walrus eyes follow the pointer on the portal and the dashboards', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const svg = await readFile(new URL('../public/walrus-logo.svg', import.meta.url), 'utf8');
+  // Each pupil comes straight after its eye's white, which is where the scripts measure from.
+  assert.equal((svg.match(/<circle cx="[\d.]+" cy="22.5" r="3.2" fill="#ffffff"\/>\s*<circle class="walrus-pupil"/g) || []).length, 2);
+  for (const file of ['../public/walrus.js', '../../templates/survey-dashboard.html']) {
+    const js = await readFile(new URL(file, import.meta.url), 'utf8');
+    assert.match(js, /querySelectorAll\('\.walrus-mark \.walrus-pupil'\)|querySelectorAll\('\.walrus-pupil'\)/, file);
+    assert.match(js, /addEventListener\('pointermove'/, file);
+    assert.match(js, /prefers-reduced-motion: reduce/, file);
+  }
+});
+
 test('sign-ins and dashboard views are logged with the email', async () => {
   const events = [];
   await withServer({ events }, async (port) => {

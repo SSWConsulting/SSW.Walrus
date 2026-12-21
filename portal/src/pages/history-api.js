@@ -18,7 +18,7 @@ const parseList = (json) => {
 const CHOICE = new Set(['single-select', 'multi-select']);
 
 // Top 3 options by people picking them; ties keep the form's option order, then A-Z for write-ins.
-// N/A options ("I'm not a dev") are left out of the base, as on the dashboards (CLAUDE.md).
+// N/A options ("I'm not a dev") are left out of the base, as on the dashboards (survey-rules.md).
 function choiceSummary(rows, formOptions, naOptions = []) {
   const na = new Set(naOptions);
   const picks = rows.map((r) => (parseList(r.options_json) || []).filter((o) => !na.has(o))).filter((list) => list.length);

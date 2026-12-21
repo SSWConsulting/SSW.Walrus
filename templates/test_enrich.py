@@ -532,8 +532,8 @@ def test_cli_survives_corrupt_cache_and_bad_week():
 
 
 def test_claude_runs_outside_the_repo():
-    # The repo's CLAUDE.md is survey-analysis instructions; a labelling call must
-    # not load it, so the CLI runs from a neutral folder.
+    # A labelling call must not load the repo's project instructions (AGENTS.md,
+    # .claude/), so the CLI runs from a neutral folder.
     out = claude.subprocess_runner(["pwd"], "")
     assert not os.path.realpath(out.strip()).startswith(os.path.realpath(os.path.dirname(HERE))), out
 

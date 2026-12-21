@@ -25,6 +25,10 @@ Covers every install mode: Claude plugin (whole repo ships), a clone of this rep
 
 **No subagent tool?** This skill normally fans the analysis out to 4 named agents (Step 2). On a platform without subagents, do the four analyses yourself, sequentially, writing the same four JSON files with the same schemas — the agent prompts are in `$WALRUS_ROOT/.claude/agents/*.md`.
 
+## Survey rules: read them first
+
+Before Step 1, read `survey-rules.md` in this skill's folder (`$WALRUS_ROOT/.claude/skills/process-survey/survey-rules.md`). It holds the rules for every run: what the digest is, the data handling, the chapter contract, the `consolidated.json` field names, deployment and the `DEPLOYED_URL` line. Follow every rule in it exactly.
+
 ## Invocation
 
 ```

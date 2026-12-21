@@ -63,7 +63,7 @@ export function optionOrder(question, answers) {
 export const naOptionsOf = (question) => parseJson(question?.na_options_json, []).map(String);
 
 // Choice distribution on `order`: { base, leftOut, rows: [{ label, count, percent }] }.
-// N/A picks are left out of the base and get no row, as on the dashboards (CLAUDE.md); leftOut counts
+// N/A picks are left out of the base and get no row, as on the dashboards (survey-rules.md); leftOut counts
 // the people whose only picks were N/A. Base = people with at least one other pick; a multi-select
 // person counts once in the base and once per option they picked.
 export function choiceDistribution(answers, order, naOptions = []) {
@@ -79,7 +79,7 @@ export function choiceDistribution(answers, order, naOptions = []) {
 }
 
 // The base a set of percentages is out of: "6 answered", or "5 devs · 1 left out (Not a dev)".
-// "devs" only when the N/A option is a "not a dev" option (CLAUDE.md).
+// "devs" only when the N/A option is a "not a dev" option (survey-rules.md).
 export function baseLabel({ base, leftOut = 0 }, naOptions = []) {
   const devs = naOptions.some((o) => /not\s+(a\s+)?dev/i.test(o));
   const noun = devs ? (base === 1 ? 'dev' : 'devs') : 'answered';

@@ -528,14 +528,46 @@ test('history leaves N/A answers out of the choice base, as the dashboards do', 
   assert.deepEqual(feb.summary, { type: 'choice', base: 2, top: [{ option: 'Claude Code', percent: 50 }, { option: 'Copilot CLI', percent: 50 }] });
 });
 
-test('person page always leaves alumni out of twins and least-like, with no box', async () => {
+test('person page hides alumni from twins and least-like until the box shows them', async () => {
   const db = fixtureDb();
   db.exec(`INSERT INTO stats_twins VALUES ('pk_ava','pk_dan',20,0.99), ('pk_eve','pk_dan',20,0.01);`);
-  for (const path of ['/people/ava-nguyen', '/people/ava-nguyen?alumni=show', '/people/eve-moreau']) {
+  for (const path of ['/people/ava-nguyen', '/people/eve-moreau']) {
     const { html } = await get(peopleRoutes, path, { db });
     assert.doesNotMatch(html, /Dan Wright/, path);
-    assert.doesNotMatch(html, /alumni-filter/, path);
+    assert.match(html, /<form class="alumni-filter" method="get" action="\/people\/[a-z-]+#twins">/, path);
+    assert.match(html, /name="alumni" value="hide" data-autosubmit checked> Hide alumni \(1\)/, path);
   }
+  const { html } = await get(peopleRoutes, '/people/ava-nguyen?alumni=show', { db });
+  assert.match(html, /Dan Wright <span class="tag">Alumni<\/span><\/strong>/);
+  assert.match(html, /value="hide" data-autosubmit> Hide alumni<\/label>/, 'unticked, so they can be hidden again');
+});
+
+test('person page counts only the alumni that unticking the box would show', async () => {
+  const db = fixtureDb();
+  db.exec(`DELETE FROM stats_twins WHERE person_key = 'pk_ava';
+    INSERT INTO stats_twins VALUES ('pk_ava','pk_ben',20,0.9), ('pk_ava','pk_chloe',20,0.9), ('pk_ava','pk_eve',20,0.9),
+      ('pk_ava','pk_dan',20,0.6), ('pk_ava','pk_finn',20,0.1);`);
+  const { html } = await get(peopleRoutes, '/people/ava-nguyen', { db });
+  assert.doesNotMatch(html, /alumni-filter/, 'Dan is fourth, so showing alumni would change nothing');
+});
+
+test('person page shows no alumni box when no alumnus is a close match', async () => {
+  const db = fixtureDb();
+  db.exec(`INSERT INTO stats_twins VALUES ('pk_ava','pk_chloe',18,0.6);`);
+  const { html } = await get(peopleRoutes, '/people/ava-nguyen', { db });
+  assert.match(html, /id="twins"/);
+  assert.doesNotMatch(html, /alumni-filter/);
+});
+
+test('person page shows the closest current people when every close match has left', async () => {
+  const db = fixtureDb();
+  db.exec(`DELETE FROM stats_twins WHERE person_key = 'pk_ava';
+    INSERT INTO stats_twins VALUES ('pk_ava','pk_dan',20,0.9), ('pk_ava','pk_chloe',20,0.45), ('pk_ava','pk_eve',20,0.2);`);
+  const { html } = await get(peopleRoutes, '/people/ava-nguyen', { db });
+  assert.match(html, /Every close match has left SSW\. Untick &ldquo;Hide alumni&rdquo; to see them\./);
+  assert.match(html, /Closest of the people still at SSW[\s\S]*Chloe[\s\S]*45% the same/);
+  assert.match(html, /Least like[\s\S]*Eve Moreau/);
+  assert.equal((html.match(/Eve Moreau<\/strong>/g) || []).length, 1, 'the least alike is not also one of the closest');
 });
 
 test('person page says a close match has left SSW only when one did', async () => {
@@ -546,6 +578,7 @@ test('person page says a close match has left SSW only when one did', async () =
   let { html } = await get(peopleRoutes, '/people/ava-nguyen', { db });
   assert.match(html, /Every close match has left SSW\./);
   assert.doesNotMatch(html, /Nobody gave the same answers/);
+  assert.doesNotMatch(html, /Closest of the people still at SSW/, 'Eve is the least alike, so she is not shown twice');
   assert.match(html, /Least like[\s\S]*Eve Moreau/);
   // Nobody reached the twin mark. Dan is the only row with enough shared questions.
   db = fixtureDb();
@@ -561,9 +594,9 @@ test('person page says a close match has left SSW only when one did', async () =
   ({ html } = await get(peopleRoutes, '/people/ava-nguyen', { db }));
   assert.match(html, /Nobody gave the same answers more than half the time\./);
   assert.doesNotMatch(html, /Every close match has left SSW/);
-  // Nobody was left out, so the page does not say anyone was.
-  assert.doesNotMatch(html, /People who have left SSW are not listed/);
+  // Nobody was left out, so there is no box.
+  assert.doesNotMatch(html, /alumni-filter/);
   db.exec("INSERT INTO stats_twins VALUES ('pk_ava','pk_dan',20,0.9)");
   ({ html } = await get(peopleRoutes, '/people/ava-nguyen', { db }));
-  assert.match(html, /People who have left SSW are not listed\./);
+  assert.match(html, /Hide alumni \(1\)/);
 });

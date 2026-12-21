@@ -855,6 +855,34 @@
         m.addEventListener('touchstart', play, { passive: true });
         m.addEventListener('animationend', function (e) { if (e.target === m) m.classList.remove('is-playing'); });
     });
+    // After the first hover (or tap) on a walrus mark, its pupils follow the pointer around the page.
+    // Each pupil moves up to 1.6 SVG units (to the edge of the white) from its eye's centre, towards the pointer. Its rest place is
+    // 0.9 right and 0.6 down, so the translate takes that away. portal/public/walrus.js does the same.
+    (function () {
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        var marks = document.querySelectorAll('.walrus-mark');
+        var pupils = document.querySelectorAll('.walrus-mark .walrus-pupil');
+        var on = false, frame = 0, px = 0, py = 0;
+        function look() {
+            frame = 0;
+            pupils.forEach(function (pupil) {
+                var eye = pupil.previousElementSibling.getBoundingClientRect();
+                var dx = px - (eye.left + eye.width / 2);
+                var dy = py - (eye.top + eye.height / 2);
+                var far = Math.hypot(dx, dy) || 1;
+                var reach = 1.6 * Math.min(1, far / 120);
+                pupil.setAttribute('transform', 'translate(' + (dx / far * reach - 0.9).toFixed(2) + ' ' + (dy / far * reach - 0.6).toFixed(2) + ')');
+            });
+        }
+        function move(e) {
+            px = e.clientX;
+            py = e.clientY;
+            if (on && !frame) frame = requestAnimationFrame(look);
+        }
+        document.addEventListener('pointermove', move, { passive: true });
+        document.addEventListener('pointerdown', move, { passive: true });
+        marks.forEach(function (m) { m.addEventListener('pointerenter', function (e) { on = true; move(e); }); });
+    })();
 </script>
 </body>
 </html>

@@ -28,6 +28,7 @@ const {
   localSurveyFile,
   extractDeployedUrl,
   claudeLoginError,
+  emptySurveyError,
   noDashboardError,
   formatRunUsage,
   weekManifest,
@@ -105,6 +106,8 @@ async function main() {
     console.log('[processor] Downloading survey file from blob inbox...');
     const localPath = await downloadInbox(STORAGE_ACCOUNT, credential, INBOX_BLOB, localSurveyFile(fileName));
     console.log(`[processor] Downloaded: ${fileName} → ${localPath}`);
+    const emptyError = emptySurveyError(localPath);
+    if (emptyError) throw new Error(emptyError);
 
     // 2. Run Claude Code: analysis + consolidation + dashboard (phase 1)
     console.log('[processor] Running Claude Code /process-survey...');

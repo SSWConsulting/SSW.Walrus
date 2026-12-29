@@ -33,6 +33,10 @@ Mon 8am AEST ─ Logic App ─▶ survey-inbox (blob) ─▶ starts the Containe
 Code skill phases, deploys to the private `reports` container, and writes the
 result JSON (`survey-results/{RESULT_BLOB}`) that the Logic App reads back and emails.
 
+An export with headers and no responses stops the run before Claude starts, and the alert
+email says so. Answers from Microsoft Forms can be missing from the workbook until someone
+opens it: open it in Excel, check the rows, then re-run the week.
+
 ---
 
 ## Phase 1 — `/process-survey`

@@ -139,6 +139,28 @@ test('test_no_dashboard_error_names_each_phase', () => {
   assert.match(noDashboardError([]), /without printing a DEPLOYED_URL line/);
 });
 
+const surveyCsv = (...rows) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'walrus-empty-')), 'week.csv');
+  fs.writeFileSync(file, ['Id,Email,Name,How was it?', ...rows].join('\n') + '\n');
+  return file;
+};
+
+test('test_header_only_export_stops_the_run_with_the_reason', () => {
+  const { emptySurveyError } = require('../processor-lib');
+  assert.match(emptySurveyError(surveyCsv()), /export has no responses.*Open the spreadsheet in Excel/);
+});
+
+test('test_export_with_one_response_runs', () => {
+  const { emptySurveyError } = require('../processor-lib');
+  assert.equal(emptySurveyError(surveyCsv('1,jo@example.com,Jo Bloggs,Good')), null);
+});
+
+test('test_export_that_cannot_be_counted_still_runs', () => {
+  const { emptySurveyError } = require('../processor-lib');
+  assert.equal(emptySurveyError('week.xlsx', () => { throw new Error('no python'); }), null);
+  assert.equal(emptySurveyError('week.xlsx', () => ''), null);
+});
+
 test('test_run_usage_sums_every_model', () => {
   const { formatRunUsage } = require('../processor-lib');
   const line = formatRunUsage({

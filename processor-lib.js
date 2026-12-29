@@ -249,6 +249,24 @@ function claudeLoginError(env, secretError) {
   return `Claude Code has no login. Could not read Key Vault secret "anthropic-oauth-token"${why}`;
 }
 
+// Why an export with no response rows can't be processed, or null to go on. Claude would
+// stop on such a file without an error, and the alert would not say why. Forms answers can
+// be missing from the workbook until someone opens it, so the message says to open it.
+// An export that can't be counted still runs: this check must never block a good week.
+function emptySurveyError(rawPath, run = require('child_process').execFileSync) {
+  let out;
+  try {
+    out = run('python3', [path.join(__dirname, 'templates', 'count-responses.py'), rawPath],
+      { encoding: 'utf8', timeout: 60000 });
+  } catch (err) {
+    console.warn(`[processor] Could not count the responses: ${err.message}`);
+    return null;
+  }
+  if (String(out).trim() !== '0') return null;
+  return 'The survey export has no responses, only headers. Open the spreadsheet in Excel from SharePoint, '
+    + 'check that the answers from Microsoft Forms appear in it, then re-run the week.';
+}
+
 // The alert email shows this, so it names each phase's own failure.
 function noDashboardError(phaseErrors) {
   const parts = phaseErrors
@@ -501,6 +519,7 @@ module.exports = {
   localSurveyFile,
   extractDeployedUrl,
   claudeLoginError,
+  emptySurveyError,
   noDashboardError,
   formatRunUsage,
   RESULTS_CONTAINER,

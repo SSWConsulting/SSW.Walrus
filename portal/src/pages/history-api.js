@@ -1,8 +1,12 @@
+import { alumniKeys } from './alumni.js';
+import { personKey } from './people.js';
+
 // /api/history/{dashboardSlug} — JSON for a dashboard's "Last time we asked" and its name links.
 // For each question of that week that sits in a question group, the other weeks in the group, newest
 // first, each with a code-computed summary: a choice question's top 3 options (whole percentages of
 // the people who answered it) or a rating's mean and response count. Plus { name: /people/slug } for
-// every respondent that week. Each entry also carries its groupId (additive to the contract) so a
+// every respondent that week, and alumni: the names among them who have left SSW, which the dashboard
+// sorts last and can hide. Each entry also carries its groupId (additive to the contract) so a
 // dashboard can link to /compare?group={groupId}. 404 { error: 'unknown' } for a slug with no week; 503 when no walrus.db.
 // Never returns emails or person keys.
 
@@ -38,7 +42,8 @@ function ratingSummary(rows) {
   return { type: 'rating', mean: Math.round(mean * 10) / 10, responseCount: values.length };
 }
 
-export function historyFor(db, dashboardSlug) {
+// exceptKey: the signed-in person, who is never an alumnus (see alumniKeys).
+export function historyFor(db, dashboardSlug, exceptKey = '') {
   const week = db.prepare(`SELECT week_id, survey_date FROM weeks WHERE dashboard_slug = ?
     ORDER BY survey_date DESC, week_id DESC LIMIT 1`).get(dashboardSlug);
   if (!week) return null;
@@ -68,7 +73,7 @@ export function historyFor(db, dashboardSlug) {
 
   // Everyone who answered that week. A name two people share is left out: the dashboard only knows
   // the name, and linking the wrong person is worse than no link.
-  const respondents = db.prepare(`SELECT p.display_name, p.name_slug FROM people p
+  const respondents = db.prepare(`SELECT p.person_key, p.display_name, p.name_slug FROM people p
     WHERE p.person_key IN (SELECT person_key FROM answers WHERE week_id = ? UNION SELECT person_key FROM blockers WHERE week_id = ?)
     ORDER BY p.display_name`).all(week.week_id, week.week_id);
   const seen = new Map();
@@ -76,7 +81,13 @@ export function historyFor(db, dashboardSlug) {
   const people = {};
   for (const [name, slug] of seen) if (slug) people[name] = `/people/${encodeURIComponent(slug)}`;
 
-  return { weekId: week.week_id, surveyDate: week.survey_date, questions, people };
+  // A shared name is an alumnus only when everyone with it has left: hiding someone who still works
+  // here is worse than showing someone who does not.
+  const left = alumniKeys(db, exceptKey);
+  const staying = new Set(respondents.filter((r) => !left.has(r.person_key)).map((r) => r.display_name));
+  const alumni = [...seen.keys()].filter((name) => !staying.has(name));
+
+  return { weekId: week.week_id, surveyDate: week.survey_date, questions, people, alumni };
 }
 
 export const routes = [{
@@ -86,11 +97,11 @@ export const routes = [{
     if (!m) return null;
     try { return { dashboardSlug: decodeURIComponent(m[1]) }; } catch { return null; }
   },
-  async handle({ db, params }) {
+  async handle({ db, params, user }) {
     if (!db) return { status: 503, json: { error: 'no-history' } };
     let history;
     try {
-      history = historyFor(db, params.dashboardSlug);
+      history = historyFor(db, params.dashboardSlug, user?.email ? personKey(user.email) : '');
     } catch (err) {
       // A walrus.db that opens but cannot be read is treated like a missing one.
       console.warn(`walrus.db unreadable on /api/history: ${err.message}`);

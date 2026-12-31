@@ -1,7 +1,7 @@
 import { escapeHtml } from '../views.js';
 
 // "Hide alumni" on the cross-survey pages. People who have left SSW are hidden unless ?alumni=show.
-// The CTF dashboards themselves always keep them: this only applies to the portal's own pages.
+// The CTF dashboards show them by default, sorted last, with a box of their own (walrus-history.js).
 // people.current is 0 for past staff. NULL (unknown, or a db built before the column) counts as current.
 
 // The last alumni value wins: the box's form sends a hidden "show" first, then "hide" when ticked.

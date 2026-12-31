@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fixtureDb } from './helpers.js';
 import { createHandler } from '../src/app.js';
 import { seal } from '../src/session.js';
-import { routes as historyRoutes } from '../src/pages/history-api.js';
+import { historyFor, routes as historyRoutes } from '../src/pages/history-api.js';
 import { routes as surveyRoutes } from '../src/pages/surveys.js';
 import { listSurveys } from '../src/storage.js';
 import { routes as peopleRoutes } from '../src/pages/people.js';
@@ -440,6 +440,17 @@ test('people map links every respondent of that week', async () => {
   const may = await get(historyRoutes, '/api/history/ai-cli-tools-may');
   assert.equal(may.json.people["Finn O'Brien"], undefined, 'Finn did not answer in May');
   assert.doesNotMatch(JSON.stringify(may.json), /@|pk_/, 'no emails or person keys');
+});
+
+test('history names the respondents who have left SSW, never the signed-in person or a shared name', async () => {
+  const { json } = await get(historyRoutes, '/api/history/ai-cli-tools');
+  assert.deepEqual(json.alumni, ['Dan Wright'], 'unknown (NULL) counts as current');
+
+  const db = fixtureDb();
+  assert.deepEqual(historyFor(db, 'ai-cli-tools', 'pk_dan').alumni, []);
+  db.exec(`INSERT INTO people VALUES ('pk_dan2', 'Dan Wright', 'dan-wright-2', NULL, NULL, NULL, NULL, NULL, 1, 1);
+    INSERT INTO answers VALUES ('2026-11-27-ctf-ai-cli-tools', 'q1', 'pk_dan2', 4, NULL, NULL);`);
+  assert.deepEqual(historyFor(db, 'ai-cli-tools').alumni, [], 'one Dan Wright still works here');
 });
 
 test('two people with the same name in a week are left unlinked', async () => {

@@ -172,6 +172,21 @@ def sidx(*parts):
     return text[:500]
 
 
+# "No", "No, but…", "No – I didn't…", "No I haven't" — not "No idea", "None" or "Not yet".
+# An option can keep its form number ("1. No"); the cross goes after it.
+_NO_RE = re.compile(r"^(\s*\d+\.\s*)?(?=no(?:\s*$|[.,;:!(]|\s*[–—]|\s+[-(]|\s+(?:i|we|but|and|not)\b))", re.I)
+
+
+def mark_no(text, whole=False):
+    """A choice answer that is a No, with a cross in front so it stands out from
+    the Yeses. Display only: the stored answer never changes. `whole` is for
+    written answers, which stay verbatim unless the whole answer is "No"."""
+    text = "" if text is None else str(text)
+    if whole and text.strip().rstrip(".!").lower() != "no":
+        return text
+    return _NO_RE.sub(lambda m: (m.group(1) or "") + "❌ ", text, count=1)
+
+
 def score_class(pct):
     if pct >= 80:
         return "score-high"
@@ -237,21 +252,31 @@ def history_slots(qs, slotted=None):
     return "".join(out)
 
 
+def respondent_attr(name):
+    """Marks a row or card as one person's, so walrus-history.js can sort it last
+    and hide it once the portal says they have left SSW."""
+    return f' data-respondent="{esc(name)}"' if name else ""
+
+
+def alumni_box():
+    """The "Hide alumni" box. Shown only when the portal names alumni in this report;
+    every box on the page is the same switch."""
+    return ('<label class="alumni-box no-print" x-show="alumni.length" x-cloak '
+            'title="People who have left SSW. Charts, counts and percentages still include them.">'
+            '<input type="checkbox" x-model="hideAlumni"> '
+            '<span x-text="`Hide alumni (${alumni.length})`">Hide alumni</span></label>')
+
+
 def paginated_responses(items, render_item, noun="responses"):
-    """First 20 visible, the rest behind a Show-more (Alpine showAll)."""
-    head = items[:20]
-    tail = items[20:]
-    html_parts = [render_item(it) for it in head]
-    if tail:
-        html_parts.append(
-            '<template x-if="!showAll">'
-            f'<button class="show-more-btn" @click="showAll = true">Show {len(tail)} more {noun}</button>'
-            '</template>'
-        )
-        html_parts.append(
-            '<template x-if="showAll">' + "".join(render_item(it) for it in tail) + '</template>'
-        )
-    return "".join(html_parts)
+    """A response list: first 20 visible, the rest behind a Show-all (Alpine showAll).
+    One flat list, cut by CSS, so alumni can move to its real end."""
+    rows = "".join(render_item(it) for it in items)
+    if len(items) <= 20:
+        return f'<div class="response-list">{rows}</div>'
+    return (
+        f'<div class="response-list" :class="{{ \'response-list--head\': !showAll }}">{rows}</div>'
+        f'<button class="show-more-btn" x-show="!showAll" @click="showAll = true">Show all {len(items)} {noun}</button>'
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -348,17 +373,19 @@ def _card_title(q):
 
 def _rating_response_item(r):
     return (
-        '<div class="response-item flex items-center justify-between gap-3">'
-        f'{person_name(r.get("respondent"), "text-ssw-charcoal") or "<span></span>"}'
+        f'<div class="response-item flex items-center justify-between gap-3"{respondent_attr(r.get("respondent"))}>'
+        f'{person_name(r.get("respondent"), "respondent-name text-ssw-charcoal") or "<span></span>"}'
         f'<span class="font-bold text-ssw-charcoal">{esc(r.get("value"))}</span></div>'
     )
 
 
 def _text_response_item(r):
+    # choice answers arrive as `value`, written ones as `text`
+    answer = mark_no(r["text"], whole=True) if r.get("text") else mark_no(r.get("value"))
     return (
-        '<div class="response-item">'
-        f'<p class="font-semibold text-ssw-charcoal text-xs mb-0.5">{person_name(r.get("respondent"))}</p>'
-        f'<p class="text-ssw-gray-600">{esc(r.get("text") or r.get("value"))}</p></div>'
+        f'<div class="response-item"{respondent_attr(r.get("respondent"))}>'
+        f'<p class="respondent-name font-semibold text-ssw-charcoal text-xs mb-0.5">{person_name(r.get("respondent"))}</p>'
+        f'<p class="text-ssw-gray-600">{esc(answer)}</p></div>'
     )
 
 
@@ -407,9 +434,8 @@ def render_rating_card(q):
         + (f'<span>Benchmark: {esc(q.get("benchmark"))}</span>' if q.get("benchmark") else "")
         + '</div>'
         + '<h4 class="text-sm font-semibold text-ssw-charcoal mt-4 mb-2">Individual Responses</h4>'
-        + '<div class="response-list">'
         + paginated_responses(responses, _rating_response_item)
-        + '</div></div></template>'
+        + '</div></template>'
     )
 
     return (
@@ -456,7 +482,7 @@ def render_choice_card(q):
         bars.append(
             '<div class="mb-2">'
             '<div class="flex items-center justify-between text-xs text-ssw-charcoal mb-0.5">'
-            f'<span>{esc(opt)}</span><span class="font-semibold">{cnt} ({share})</span></div>'
+            f'<span>{esc(mark_no(opt))}</span><span class="font-semibold">{cnt} ({share})</span></div>'
             f'<div class="score-bar"><div class="score-bar-fill score-medium" style="width: {w}%"></div></div>'
             '</div>'
         )
@@ -473,9 +499,8 @@ def render_choice_card(q):
         + '<h4 class="text-sm font-semibold text-ssw-charcoal mb-2">Option tally</h4>'
         + "".join(bars)
         + '<h4 class="text-sm font-semibold text-ssw-charcoal mt-4 mb-2">Individual Responses</h4>'
-        + '<div class="response-list">'
         + paginated_responses(responses, _text_response_item)
-        + '</div></div></template>'
+        + '</div></template>'
     )
 
     return (
@@ -488,7 +513,7 @@ def render_choice_card(q):
         f'<p class="font-semibold text-ssw-charcoal text-sm">{_card_title(q)}</p>'
         '<div class="flex items-center gap-3 mt-2 flex-wrap">'
         f'<span class="flag-badge">{esc(kind)}</span>'
-        f'<span class="text-xs text-ssw-gray-500">Top: {esc(top)} • {len(items)} options</span>'
+        f'<span class="text-xs text-ssw-gray-500">Top: {esc(mark_no(top))} • {len(items)} options</span>'
         '</div></div>'
         '<span class="chevron-icon ml-3 text-ssw-gray-400" :class="open && \'open\'">▼</span>'
         '</div>' + body + '</div>'
@@ -519,7 +544,7 @@ def render_freetext_card(q):
         inner = curated_html + show_all
     else:
         # nothing substantive to curate — just show them all
-        inner = '<div class="response-list">' + paginated_responses(responses, _text_response_item) + '</div>'
+        inner = paginated_responses(responses, _text_response_item)
 
     body = '<template x-if="open"><div class="question-card-body p-4">' + inner + '</div></template>'
 
@@ -623,18 +648,22 @@ def question_key(number):
 
 def answer_matrix(c):
     """Every topic question in form order, each with every respondent's raw
-    answer: {"questions": [{number, type, text, summary, answers{name: value}}],
+    answer: {"questions": [{number, type, text, summary, answers{name: value},
+    stats (its questionBreakdown entry, None for free text)}],
     "names": [...]} — names from People plus anyone who answered."""
     ctx = c.get("context") or {}
     catalogue = ctx.get("questions") or _catalogue_from_legacy(c)
-    by_num, kinds = {}, {}
-    for q in c.get("questionBreakdown") or []:
-        by_num[q.get("number")] = [(r.get("respondent"), r.get("value"))
-                                   for r in q.get("individualResponses") or []]
-        kinds[q.get("number")] = q.get("kind")
-    for q in c.get("freeTextQuestions") or []:
-        by_num[q.get("number")] = [(r.get("respondent"), r.get("text")) for r in q.get("responses") or []]
-        kinds[q.get("number")] = "free-text"
+    by_num, kinds, stats = {}, {}, {}
+    structured, written = c.get("questionBreakdown") or [], c.get("freeTextQuestions") or []
+    nums = _legacy_numbers(structured + written) if not ctx.get("questions") else \
+        [q.get("number") for q in structured + written]
+    for num, q in zip(nums, structured):
+        by_num[num] = [(r.get("respondent"), r.get("value")) for r in q.get("individualResponses") or []]
+        kinds[num] = q.get("kind")
+        stats[num] = q
+    for num, q in zip(nums[len(structured):], written):
+        by_num[num] = [(r.get("respondent"), r.get("text")) for r in q.get("responses") or []]
+        kinds[num] = "free-text"
 
     questions = []
     for q in catalogue:
@@ -645,7 +674,8 @@ def answer_matrix(c):
                 answers[name] = v
         questions.append({"number": num, "type": q.get("type") or kinds.get(num) or "single-select",
                           "text": q.get("text") or "", "summary": q.get("summary") or "",
-                          "truncated": bool(q.get("truncated")), "answers": answers})
+                          "truncated": bool(q.get("truncated")), "answers": answers,
+                          "stats": stats.get(num)})
 
     names = [p.get("name") for p in (c.get("people") or {}).get("respondents") or [] if p.get("name")]
     seen = set(names)
@@ -681,10 +711,10 @@ def _raw_answer_html(q, v):
                 f'<span class="text-sm font-semibold text-ssw-charcoal">{esc(_fmt_rating(v))}/5</span></div>')
     if t == "multi-select":
         return ('<div class="flex flex-wrap gap-1.5">'
-                + "".join(f'<span class="opt-chip">{esc(p)}</span>' for p in _choice_parts(v)) + '</div>')
+                + "".join(f'<span class="opt-chip">{esc(mark_no(p))}</span>' for p in _choice_parts(v)) + '</div>')
     if t == "free-text":
-        return f'<p class="raw-text">{esc(v)}</p>'
-    return f'<p class="text-sm text-ssw-charcoal">{esc(v)}</p>'
+        return f'<p class="raw-text">{esc(mark_no(v, whole=True))}</p>'
+    return f'<p class="text-sm text-ssw-charcoal">{esc(mark_no(v))}</p>'
 
 
 def _raw_index(*parts):
@@ -700,32 +730,58 @@ def _answer_search_text(q, v):
     return str(v)
 
 
-def _tally_chips(q):
-    """Plain counts for a choice or rating question — no percentages, no base."""
-    counts = {}
-    for v in q["answers"].values():
-        if q["type"] == "multi-select":
-            parts = _choice_parts(v)
-        elif q["type"] == "rating":
-            parts = [_fmt_rating(v)]
-        else:
-            parts = [str(v).strip()]
-        for p in parts:
-            counts[p] = counts.get(p, 0) + 1
+# Slices in form order; "Other (write-in)" is always the grey. Checked for colour
+# blindness, and every slice is also named with its count in the legend.
+_PIE_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"]
+_PIE_OTHER = "#A1A1AA"
 
-    def _num(k):
-        try:
-            return float(k)
-        except ValueError:
-            return float("-inf")
 
-    if q["type"] == "rating":
-        order = sorted(counts, key=lambda k: -_num(k))
-        label = lambda k: f"{k}/5"
-    else:
-        order = sorted(counts, key=lambda k: (-counts[k], k.casefold()))
-        label = lambda k: k
-    return "".join(f'<span class="opt-chip">{esc(label(k))} <strong>{counts[k]}</strong></span>' for k in order)
+def _pie_chart(rows, foot):
+    """rows: [(label, pct, count)] -> a donut and its legend, as inline SVG (the
+    answers sit in a <template>, so there is no canvas to draw on until opened)."""
+    total = sum(n for _, _, n in rows)
+    colors = iter(_PIE_COLORS)
+    arcs, legend, start = [], [], 0.0
+    for label, pct, n in rows:
+        color = _PIE_OTHER if label == _OTHER_LABEL else next(colors)
+        share = 100 * n / total
+        # a gap between slices, but never so wide that a one-person slice vanishes;
+        # dash + gap is the whole ring (100), so a slice can run past its start
+        dash = max(share - 0.8, 0.6)
+        arcs.append(
+            f'<circle cx="21" cy="21" r="15.9155" fill="none" stroke="{color}" stroke-width="8" '
+            f'stroke-dasharray="{dash:.2f} {100 - dash:.2f}" stroke-dashoffset="{25 - start:.2f}">'
+            f'<title>{esc(label)}: {n} ({pct}%)</title></circle>'
+        )
+        start += share
+        legend.append(
+            '<li class="flex items-start gap-2 text-sm text-ssw-charcoal">'
+            f'<span class="w-3 h-3 rounded-full flex-shrink-0 mt-1" style="background:{color}" aria-hidden="true"></span>'
+            f'<span class="min-w-0">{esc(label)}</span>'
+            f'<span class="font-semibold whitespace-nowrap">{n} · {pct}%</span></li>'
+        )
+    return (
+        '<div class="flex flex-wrap items-center gap-6">'
+        f'<svg viewBox="0 0 42 42" width="148" height="148" class="answer-pie flex-shrink-0" aria-hidden="true">{"".join(arcs)}</svg>'
+        f'<ul class="flex-1 space-y-2" style="min-width:14rem">{"".join(legend)}</ul></div>'
+        f'<p class="text-xs text-ssw-gray-500 mt-2">{esc(foot)}</p>'
+    )
+
+
+def _answers_chart(q):
+    """The chart over one question's answers. A single choice with 2-5 answers is
+    parts of one whole: a pie. Ratings, multi-select (shares pass 100%) and longer
+    lists are easier to compare as bars. Free text has none."""
+    stats = q.get("stats")
+    if not stats:
+        return ""
+    if q["type"] == "single-select":
+        shares, foot = _choice_shares(stats)
+        rows = [r for r in shares if r[2]]
+        named = [r for r in rows if r[0] != _OTHER_LABEL]
+        if 2 <= len(rows) and len(named) <= len(_PIE_COLORS):
+            return _pie_chart(rows, foot)
+    return render_beat_chart(stats)
 
 
 def _jump_name(name, photos):
@@ -734,7 +790,37 @@ def _jump_name(name, photos):
         f'<button type="button" class="raw-person" @click="showPerson(\'{person_key(name)}\')" '
         f'title="See everything {esc(name)} answered">'
         f'{avatar_html(name, (photos or {}).get(name), 28, link=False)}'
-        f'<span class="font-semibold text-sm text-ssw-charcoal">{esc(name)}</span></button>'
+        f'<span class="respondent-name font-semibold text-sm text-ssw-charcoal">{esc(name)}</span></button>'
+    )
+
+
+def _answers_html(q, names, photos):
+    """Everything under one question: the form's own wording, a chart, every
+    person's answer A–Z and who left it blank. All questions and "What we asked"
+    (Chapter 1) both show exactly this. matches() is always true outside All
+    questions, because the search box is cleared on leaving it."""
+    blank = [n for n in names if n not in q["answers"]]
+    rows = []
+    for name in sorted(q["answers"], key=lambda n: str(n).casefold()):
+        v = q["answers"][name]
+        rows.append(
+            f'<div class="raw-row"{respondent_attr(name)} data-s="{esc(_raw_index(name, _answer_search_text(q, v)))}" '
+            'x-show="matches($el.dataset.s)">'
+            f'{_jump_name(name, photos)}<div class="min-w-0 flex-1">{_raw_answer_html(q, v)}</div></div>'
+        )
+    chart = _answers_chart(q)
+    # the form's own wording, when the label shown is the skill's summary of it
+    full = q["text"] if q.get("summary") and _plain(q["text"]) != _plain(q["summary"]) else ""
+    return (
+        (f'<p class="text-xs text-ssw-gray-500 mb-3"><span class="font-semibold">Form text:</span> {esc(full)}'
+         + ('…' if q.get("truncated") else "") + '</p>' if full else "")
+        + (f'<div class="max-w-2xl mb-6">{chart}</div>' if chart else "")
+        + (f'<div class="raw-list">{"".join(rows)}</div>' if rows
+           else '<p class="text-sm text-ssw-gray-500">Nobody answered this question.</p>')
+        + (f'<p class="text-xs text-ssw-gray-500 mt-4" x-data="{{ names: $el.dataset.names.split(\'|\') }}" '
+           f'data-names="{esc("|".join(str(n) for n in blank))}" x-show="!searchQuery && listed(names).length">'
+           f'<span class="font-semibold">No answer (<span x-text="listed(names).length">{len(blank)}</span>):</span> '
+           f'<span x-text="listed(names).join(\', \')">{esc(", ".join(blank))}</span></p>' if blank and rows else "")
     )
 
 
@@ -749,30 +835,9 @@ def render_questions_tab(c):
     cards = []
     for q in m["questions"]:
         answered = len(q["answers"])
-        blank = [n for n in m["names"] if n not in q["answers"]]
-        rows = []
-        for name in sorted(q["answers"], key=lambda n: str(n).casefold()):
-            v = q["answers"][name]
-            rows.append(
-                f'<div class="raw-row" data-s="{esc(_raw_index(name, _answer_search_text(q, v)))}" '
-                'x-show="matches($el.dataset.s)">'
-                f'{_jump_name(name, photos)}<div class="min-w-0 flex-1">{_raw_answer_html(q, v)}</div></div>'
-            )
-        tally = _tally_chips(q) if q["type"] != "free-text" and q["answers"] else ""
         label = _question_label(q)
-        # the form's own wording, when the label shown is the skill's summary of it
-        full = q["text"] if q.get("summary") and _plain(q["text"]) != _plain(q["summary"]) else ""
-        body = (
-            '<template x-if="open || searchQuery"><div class="question-card-body p-4">'
-            + (f'<p class="text-xs text-ssw-gray-500 mb-3"><span class="font-semibold">Form text:</span> {esc(full)}'
-               + ('…' if q.get("truncated") else "") + '</p>' if full else "")
-            + (f'<div class="flex flex-wrap gap-1.5 mb-4">{tally}</div>' if tally else "")
-            + (f'<div class="raw-list">{"".join(rows)}</div>' if rows
-               else '<p class="text-sm text-ssw-gray-500">Nobody answered this question.</p>')
-            + (f'<p class="text-xs text-ssw-gray-500 mt-4" x-show="!searchQuery"><span class="font-semibold">No answer ({len(blank)}):</span> '
-               f'{esc(", ".join(blank))}</p>' if blank and rows else "")
-            + '</div></template>'
-        )
+        body = ('<template x-if="open || searchQuery"><div class="question-card-body p-4">'
+                + _answers_html(q, m["names"], photos) + '</div></template>')
         qk = question_key(q["number"])
         cards.append(
             f'<div x-data="{{ open: false }}" data-question-card="{qk}" '
@@ -837,7 +902,8 @@ def render_people_cards(people, matrix=None):
         return (str(respondents[i].get("name", "")).casefold(), i)
 
     # Each card carries its position in both orders, and the People toolbar
-    # switches the CSS `order` between them. People with no average go last.
+    # switches the CSS `order` (--rank) between them. People with no average go
+    # last, and alumni after everyone.
     by_name = sorted(range(len(respondents)), key=_name_key)
     by_rating = sorted(range(len(respondents)),
                        key=lambda i: (_avg(respondents[i]) is None,
@@ -875,7 +941,7 @@ def render_people_cards(people, matrix=None):
             text_items.append(
                 '<div class="response-item">'
                 f'<p class="people-question-label">{esc(r.get("question"))}</p>'
-                f'<p class="text-ssw-gray-600 text-sm">{esc(r.get("text"))}</p></div>'
+                f'<p class="text-ssw-gray-600 text-sm">{esc(mark_no(r.get("text"), whole=True))}</p></div>'
             )
 
         if matrix:
@@ -897,17 +963,17 @@ def render_people_cards(people, matrix=None):
         avg_label = f'{avg}/5' if avg is not None else '—'
         pk = person_key(name)
         cards.append(
-            f'<div x-data="{{ open: false }}" data-person-card="{pk}" '
+            f'<div x-data="{{ open: false }}" data-person-card="{pk}"{respondent_attr(name)} '
             '@expand-all.window="open = true" @collapse-all.window="open = false" '
             f'@open-person.window="if ($event.detail === \'{pk}\') {{ open = true; $nextTick(() => walrusScrollTo($el)) }}" '
             f'x-show="!searchQuery || \'{idx}\'.includes(searchQuery.toLowerCase())" '
-            f':style="{{ order: peopleSort === \'rating\' ? {rating_rank[i]} : {alpha_rank[i]} }}" '
-            'class="bg-white rounded-lg border border-ssw-gray-200 overflow-hidden">'
+            f':style="{{ \'--rank\': peopleSort === \'rating\' ? {rating_rank[i]} : {alpha_rank[i]} }}" '
+            'class="person-card bg-white rounded-lg border border-ssw-gray-200 overflow-hidden">'
             '<div class="question-card-header p-4 flex items-center justify-between" @click="open = !open">'
             '<div class="flex items-center gap-3 flex-1">'
             f'{avatar_html(name, p.get("photoUrl"), 36)}'
             '<div class="flex-1">'
-            f'<p class="font-semibold text-ssw-charcoal">{person_name(name)}</p>'
+            f'<p class="respondent-name font-semibold text-ssw-charcoal">{person_name(name)}</p>'
             '<div class="flex items-center gap-3 mt-1 flex-wrap">'
             f'<span class="text-xs text-ssw-gray-500">Avg: {esc(avg_label)}</span>'
             f'<span class="text-xs text-ssw-gray-500">{esc(count_label)}</span>'
@@ -1178,6 +1244,7 @@ _ICONS = {
     "takes": '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
     "next": '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1h6c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z"/>',
     "people": '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+    "info": '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
     "blockers": '<circle cx="12" cy="12" r="10"/><line x1="4.9" y1="4.9" x2="19.1" y2="19.1"/>',
     "questions": '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
 }
@@ -1221,6 +1288,10 @@ def extras_present(c):
     return extras
 
 
+# About the report itself, so it sits apart: the last button in the sidebar.
+INFO = ("info", "Info")
+
+
 def render_chapter_nav(present, extras):
     items = [_nav_button(cid, CHAPTER_NAMES[cid], i) for i, cid in enumerate(present, 1)]
     items.append('<div class="ds-navdivider"></div>')
@@ -1237,7 +1308,7 @@ def render_chapter_tabs(present, extras):
         f':class="{{ \'!bg-ssw-red !text-white !border-ssw-red\': activeTab === \'{cid}\' }}" '
         f'class="px-3 py-1.5 rounded-ds-sm text-sm font-semibold whitespace-nowrap '
         f'bg-white text-ssw-charcoal border border-ssw-gray-200">{esc(label)}</button>'
-        for cid, label in [(c, CHAPTER_NAMES[c]) for c in present] + extras
+        for cid, label in [(c, CHAPTER_NAMES[c]) for c in present] + extras + [INFO]
     )
 
 
@@ -1283,6 +1354,15 @@ def _date_line(meta):
     return "Chewing the Fat" + (f" · {day}{date}" if date else "") + f" · {n} people answered"
 
 
+def _legacy_numbers(items):
+    """Q numbers for a run with no catalogue. The oldest runs stored none, so
+    they count up in stored order; answer_matrix() and the catalogue share this,
+    or the answers would not find their question."""
+    if all(q.get("number") for q in items):
+        return [q["number"] for q in items]
+    return [f"Q{n}" for n in range(1, len(items) + 1)]
+
+
 def _catalogue_from_legacy(c):
     """An older consolidated.json has no context — list its questions."""
     items = []
@@ -1296,9 +1376,8 @@ def _catalogue_from_legacy(c):
     for q in c.get("freeTextQuestions") or []:
         items.append({"number": q.get("number"), "type": "free-text", "text": q.get("text", ""),
                       "summary": "", "truncated": False, "options": [], "missingOptions": []})
-    if any(not i["number"] for i in items):
-        for n, i in enumerate(items, 1):
-            i["number"] = f"Q{n}"
+    for i, number in zip(items, _legacy_numbers(items)):
+        i["number"] = number
     return sorted(items, key=lambda i: int(re.sub(r"\D", "", i["number"]) or 0))
 
 
@@ -1320,7 +1399,9 @@ def _context_box(label, title, body, url=None, link_text=None):
     )
 
 
-def _question_row(q):
+def _question_row(q, asked=None, names=(), photos=None):
+    """One "What we asked" question. `asked` is its answer_matrix() entry: when
+    anyone answered, a button opens every answer in place."""
     text = q.get("summary") or q.get("text") or ""
     marker = ""
     if q.get("truncated"):
@@ -1328,18 +1409,31 @@ def _question_row(q):
                   else '<span class="text-xs text-ssw-gray-400 ml-2">cut off in the export</span>')
         if not q.get("summary"):
             text = text + "…"
-    opts = [f'<span class="opt-chip">{esc(o)}</span>' for o in q.get("options") or []]
+    opts = [f'<span class="opt-chip">{esc(mark_no(o))}</span>' for o in q.get("options") or []]
     if q.get("hasOther"):
         opts.append('<span class="opt-chip opt-chip--deduced">Other (write-in)</span>')
-    opts += [f'<span class="opt-chip opt-chip--deduced">{esc(o)} (deduced)</span>'
+    opts += [f'<span class="opt-chip opt-chip--deduced">{esc(mark_no(o))} (deduced)</span>'
              for o in q.get("missingOptions") or []]
+    count, answers = "", ""
+    if asked is not None:
+        n = len(asked["answers"])
+        count = f" · {n} of {len(names)} answered"
+        if n:
+            see = f"See {n} answer{'' if n == 1 else 's'}"
+            answers = (
+                '<button type="button" class="show-more-btn no-print" @click="open = !open" :aria-expanded="open" '
+                f'x-text="open ? \'Hide answers\' : \'{see}\'">{see}</button>'
+                '<template x-if="open"><div class="mt-3">' + _answers_html(asked, names, photos) + '</div></template>'
+            )
     return (
-        '<li class="flex items-start gap-3 py-3 border-b border-ssw-gray-100 last:border-0">'
+        f'<li data-asked="{question_key(q.get("number"))}" x-data="{{ open: false }}" '
+        'class="flex items-start gap-3 py-3 border-b border-ssw-gray-100 last:border-0">'
         f'{qtag(q.get("number"))}'
         '<div class="flex-1 min-w-0">'
         f'<p class="text-ssw-charcoal font-medium">{esc(text)}{marker}</p>'
-        f'<p class="text-xs text-ssw-gray-500 mt-0.5">{esc(_TYPE_LABELS.get(q.get("type"), "Choice"))}</p>'
+        f'<p class="text-xs text-ssw-gray-500 mt-0.5">{esc(_TYPE_LABELS.get(q.get("type"), "Choice"))}{count}</p>'
         + (f'<div class="flex flex-wrap gap-1.5 mt-2">{"".join(opts)}</div>' if opts else "")
+        + answers
         + '</div></li>'
     )
 
@@ -1348,6 +1442,8 @@ def render_topic_chapter(c, out_path):
     meta = c.get("metadata") or {}
     ctx = c.get("context") or {}
     questions = ctx.get("questions") or _catalogue_from_legacy(c)
+    matrix = answer_matrix(c)
+    asked = {q["number"]: q for q in matrix["questions"]}
 
     boxes = []
     rule = ctx.get("rule") or {}
@@ -1376,9 +1472,11 @@ def render_topic_chapter(c, out_path):
         + '</section>'
         + (f'<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">{"".join(boxes)}</div>' if boxes else "")
         + '<section class="ssw-card p-6">'
-        '<h2 class="text-lg text-ssw-charcoal mb-2 flex items-center">'
+        '<div class="flex flex-wrap items-center justify-between gap-2 mb-2">'
+        '<h2 class="text-lg text-ssw-charcoal flex items-center">'
         '<span class="w-3 h-3 bg-ssw-red rounded-full mr-2"></span>What we asked</h2>'
-        f'<ul>{"".join(_question_row(q) for q in questions)}</ul>'
+        f'{alumni_box()}</div>'
+        f'<ul>{"".join(_question_row(q, asked.get(q.get("number")), matrix["names"], c.get("photos")) for q in questions)}</ul>'
         + (f'<p class="text-xs text-ssw-gray-500 mt-4"><strong>Left out:</strong> {esc(left_out)}</p>' if left_out else "")
         + '</section>'
     )
@@ -1414,6 +1512,35 @@ def _bar_rows(rows):
     return '<div class="space-y-2.5">' + "".join(out) + '</div>'
 
 
+_OTHER_LABEL = "Other (write-in)"
+
+
+def _choice_base(q):
+    """How many people a choice question's shares are out of."""
+    # older consolidated.json: everyone who answered
+    return (q.get("responseCount") if q.get("percentages") is None else q.get("base")) or 0
+
+
+def _choice_shares(q):
+    """([(label, percent, count)], footnote) for a choice question on its N/A-free
+    base, write-ins pooled last. The one source for its bars and its pie."""
+    dist, pct, base = q.get("distribution") or {}, q.get("percentages"), _choice_base(q)
+    if pct is None:
+        pct = {o: int(round(100 * c / base)) for o, c in dist.items()} if base else {}
+        label, order = "who answered", list(dist.keys())
+    else:
+        label = q.get("baseLabel") or "who answered"
+        write_ins = set(q.get("writeIns") or [])
+        order = [o for o in (q.get("optionOrder") or pct.keys()) if o in pct and o not in write_ins]
+    if not base or not pct:
+        return [], ""
+    rows = [(mark_no(o), pct[o], dist.get(o, 0)) for o in order]
+    if q.get("otherCount"):
+        rows.append((_OTHER_LABEL, q.get("otherPercent") or 0, q["otherCount"]))
+    na = sum(dist.get(o, 0) for o in q.get("naOptions") or [])
+    return rows, f"Share of {base} {label}" + (f" ({na} N/A left out)" if na else "")
+
+
 def render_beat_chart(q):
     """The one chart a beat carries: option shares on the N/A-free base, or a
     rating's spread. Empty for free text and all-N/A questions."""
@@ -1429,24 +1556,12 @@ def render_beat_chart(q):
                  f"{dist.get(str(k), 0) or 0} of {n}") for k in range(scale, 0, -1)]
         return (f'<p class="text-sm text-ssw-gray-500 mb-3">Average {esc(q.get("mean"))}/{scale} '
                 f'from {n} ratings</p>' + _bar_rows(rows))
-    pct = q.get("percentages")
-    if pct is None:   # older consolidated.json: share of everyone who answered
-        rc = q.get("responseCount") or 0
-        pct = {o: int(round(100 * c / rc)) for o, c in dist.items()} if rc else {}
-        base, label, order = rc, "who answered", list(dist.keys())
-    else:
-        base, label = q.get("base") or 0, q.get("baseLabel") or "who answered"
-        write_ins = set(q.get("writeIns") or [])
-        order = [o for o in (q.get("optionOrder") or pct.keys()) if o in pct and o not in write_ins]
-    if not base or not pct:
+    shares, foot = _choice_shares(q)
+    if not shares:
         return ""
-    rows = [(o, pct[o], f"{pct[o]}% · {dist.get(o, 0)} of {base}") for o in order]
-    if q.get("otherCount"):
-        rows.append(("Other (write-in)", q.get("otherPercent") or 0,
-                     f"{q.get('otherPercent') or 0}% · {q['otherCount']} of {base}"))
-    na = sum(dist.get(o, 0) for o in q.get("naOptions") or [])
-    foot = f"Share of {base} {label}" + (f" ({na} N/A left out)" if na else "")
-    return _bar_rows(rows) + f'<p class="text-xs text-ssw-gray-500 mt-2">{esc(foot)}</p>'
+    base = _choice_base(q)
+    return (_bar_rows([(label, pct, f"{pct}% · {n} of {base}") for label, pct, n in shares])
+            + f'<p class="text-xs text-ssw-gray-500 mt-2">{esc(foot)}</p>')
 
 
 def _question_card(q):
@@ -1712,6 +1827,110 @@ def render_next_chapter(c):
 # main
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Info — where the report came from (outside the story, bottom of the sidebar)
+# ---------------------------------------------------------------------------
+
+HOW_IT_WORKS_URL = "https://github.com/SSWConsulting/SSW.Walrus/blob/main/docs/how-it-works.md"
+
+
+def load_week(consolidated_path):
+    """The stored week's week.json (original file name, when it was analysed), put
+    next to consolidated.json by rerender-dashboards.js. {} on a first render."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(consolidated_path)), "week.json"), encoding="utf-8") as f:
+            week = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return week if isinstance(week, dict) else {}
+
+
+def _sydney_time(iso):
+    """A UTC timestamp as Sydney time. The browser converts it (the job image has
+    no time zone data); until Alpine runs, or if the date is bad, it reads in UTC."""
+    try:
+        at = datetime.datetime.strptime(str(iso), "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return ""
+    return (
+        f'<time datetime="{esc(iso)}" x-text="new Date($el.dateTime).toLocaleString(\'en-AU\', '
+        "{ timeZone: 'Australia/Sydney', dateStyle: 'full', timeStyle: 'short' }) + ' (Sydney time)'\">"
+        f'{at:%d/%m/%Y %H:%M} UTC</time>'
+    )
+
+
+def _plural(n, one, many=None):
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
+def render_info_tab(c, week=None, now=None):
+    """Where the data came from, when it was analysed, and which parts are the
+    team's answers and which are AI writing. It only states what this report
+    recorded: a row with nothing behind it is left out."""
+    week = week or {}
+    meta, notes = c.get("metadata") or {}, c.get("consolidationNotes") or {}
+    now = now or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    file_name = week.get("fileName") or meta.get("sourceFile")
+    questions = answer_matrix(c)["questions"]
+    written = sum(1 for q in questions if q["type"] == "free-text")
+    repeats = notes.get("repeatSubmissions") or 0
+
+    rows = [
+        ("Data source", "The Chewing the Fat survey, exported from Microsoft Forms"
+         + (f'<br><span class="text-ssw-gray-500">File: {esc(file_name)}</span>' if file_name else "")),
+        ("Survey date", esc(meta.get("dateRange") or week.get("surveyDate") or "")),
+        ("Responses", esc(_plural(meta["responseCount"], "person", "people")) + (
+            f'<br><span class="text-ssw-gray-500">{_plural(repeats, "repeat submission")} left out: '
+            "each person's latest answers count</span>" if repeats else "") if meta.get("responseCount") else ""),
+        ("Questions", f"{len(questions)} ({len(questions) - written} choice or rating, {written} written)"
+         if questions else ""),
+        ("Analysed", _sydney_time(week.get("processedAt") or meta.get("processedAt") or "")),
+        ("Page last updated", _sydney_time(now)
+         + '<br><span class="text-ssw-gray-500">Past reports are redrawn when Walrus itself changes. '
+           'The answers and the analysis stay the same.</span>'),
+        ("Report ID", f'<span class="font-mono">{esc(week["weekId"])}</span>' if week.get("weekId") else ""),
+    ]
+    facts = "".join(
+        '<div class="py-3 border-b border-ssw-gray-100 last:border-0 sm:flex sm:gap-6">'
+        f'<dt class="text-sm font-semibold text-ssw-charcoal sm:w-44 flex-shrink-0">{label}</dt>'
+        f'<dd class="text-sm text-ssw-charcoal min-w-0" style="overflow-wrap:anywhere">{value}</dd></div>'
+        for label, value in rows if value)
+
+    by_code = str(notes.get("bulkDataSource") or "").startswith("raw survey file")
+    check = notes.get("quoteVerification") or {}
+    if check.get("checked"):
+        fixes = [f"{check[k]} {word}" for k, word in (("repaired", "corrected"), ("dropped", "removed")) if check.get(k)]
+        quotes = (f'{_plural(check["checked"], "quote")} checked against the export'
+                  + (f' ({", ".join(fixes)})' if fixes else "") + ".")
+    else:
+        quotes = "This report has no record of its quotes being checked against the export."
+    how = [
+        ("The team's answers", "All questions and People show every answer as it was submitted."
+         + (" Code reads them from the export and works out every count, percentage and chart." if by_code else "")),
+        ("Written by AI", "Headlines, themes, hot takes, hard truths, signals, recommendations and the grade. "
+                          "Treat them as a reading of the answers, not as fact."),
+        ("Quotes", quotes),
+        ("Added for display", "The ❌ in front of a No. Percentages leave out N/A answers where a question has them, "
+                              "and the note under each chart says how many people it covers."),
+        ("Privacy", "Email addresses are left out of the analysis and the report. Profile photos come from SSW.People."),
+    ]
+    points = "".join(
+        f'<li class="text-sm text-ssw-charcoal"><strong>{label}:</strong> {esc(text)}</li>' for label, text in how)
+
+    def section(title, body):
+        return ('<section class="ssw-card p-6 mb-6"><h2 class="text-lg text-ssw-charcoal mb-2 flex items-center">'
+                f'<span class="w-3 h-3 bg-ssw-red rounded-full mr-2"></span>{title}</h2>{body}</section>')
+
+    return (
+        '<div data-chapter="info" x-show="activeTab === \'info\'" x-cloak>'
+        + section("About this report", f"<dl>{facts}</dl>")
+        + section("How to read it", f'<ul class="space-y-3 mt-4">{points}</ul>'
+                  f'<a href="{HOW_IT_WORKS_URL}" target="_blank" rel="noopener" '
+                  'class="text-sm text-ssw-red font-medium mt-4 inline-block">How Walrus works ↗</a>')
+        + '</div>'
+    )
+
+
 def main():
     if len(sys.argv) != 4:
         sys.stderr.write("usage: build-dashboard.py <consolidated.json> <template.html> <out.html>\n")
@@ -1736,8 +1955,11 @@ def main():
 
     extras = extras_present(c)
     replacements = {
-        "{{CHAPTER_IDS}}": json.dumps(present + [cid for cid, _ in extras]),
+        "{{CHAPTER_IDS}}": json.dumps(present + [cid for cid, _ in extras + [INFO]]),
         "{{CHAPTER_NAV}}": render_chapter_nav(present, extras),
+        "{{ALUMNI_BOX}}": alumni_box(),
+        "{{INFO_NAV}}": _nav_button(*INFO),
+        "{{INFO_TAB}}": render_info_tab(c, load_week(consolidated_path)),
         "{{CHAPTER_TABS}}": render_chapter_tabs(present, extras),
         "{{CHAPTER_SECTIONS}}": "".join(_chapter_section(cid, present, bodies[cid]()) for cid in present),
         "{{SSW_LOGO}}": logo_data_uri(),

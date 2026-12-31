@@ -6,7 +6,10 @@
 //     same question was asked: "Asked again" (later weeks), then "Last time we
 //     asked" (earlier weeks), newest first, with a compact summary and links to
 //     /compare and that week's dashboard;
-//   - wraps each [data-person] name and face in a link to the person's page.
+//   - wraps each [data-person] name and face in a link to the person's page;
+//   - marks each [data-respondent] row and card of someone who has left SSW, moves
+//     the rows to the end of their list, and tells the page, which then offers
+//     "Hide alumni". Live, so a report needs no re-render when someone leaves.
 // Anywhere else (surge, a local file, no history yet) the request fails or
 // never happens, and the page is left exactly as rendered: slots stay hidden,
 // names stay plain text. All data is written as text, never as markup.
@@ -28,6 +31,13 @@
     try { return decodeURIComponent(first); } catch (e) { return null; }
   }
 
+  // Same rule as mark_no() in build-dashboard.py: a choice that is a No gets a cross.
+  function markNo(option) {
+    return String(option).replace(
+      /^(\s*\d+\.\s*)?(?=no(?:\s*$|[.,;:!(]|\s*[–—]|\s+[-(]|\s+(?:i|we|but|and|not)\b))/i,
+      function (m, num) { return (num || '') + '❌ '; });
+  }
+
   function summaryText(s) {
     if (!s || typeof s !== 'object') return '';
     if (s.type === 'rating') {
@@ -39,7 +49,7 @@
     if (s.type === 'choice') {
       var top = (Array.isArray(s.top) ? s.top : []).filter(function (t) { return t && t.option != null; });
       if (!top.length) return '';
-      var parts = top.map(function (t) { return String(t.option) + ' ' + Math.round(Number(t.percent) || 0) + '%'; });
+      var parts = top.map(function (t) { return markNo(t.option) + ' ' + Math.round(Number(t.percent) || 0) + '%'; });
       return parts.join(', ') + (s.base ? ' of ' + s.base : '');
     }
     return '';
@@ -117,10 +127,33 @@
     return true;
   }
 
-  function markedIn(node) {
+  function markedIn(node, attr) {
     if (!node || node.nodeType !== 1) return [];
-    var out = node.getAttribute('data-person') != null ? [node] : [];
-    return out.concat(Array.prototype.slice.call(node.querySelectorAll('[data-person]')));
+    var out = node.getAttribute(attr) != null ? [node] : [];
+    return out.concat(Array.prototype.slice.call(node.querySelectorAll('[' + attr + ']')));
+  }
+
+  // A name without the tag some exports add: "Jane Citizen [SSW]" -> "Jane Citizen".
+  function plainName(name) {
+    return String(name || '').replace(/\s*\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  // Rows move to the end of their list, in the order they had. The People cards
+  // are not moved: their CSS order has two sorts, and each puts alumni last.
+  function markAlumni(rootNode, names) {
+    var made = 0;
+    if (!names.length) return made;
+    markedIn(rootNode, 'data-respondent').forEach(function (node) {
+      if (node.getAttribute('data-alumnus') != null) return;
+      if (names.indexOf(plainName(node.getAttribute('data-respondent'))) === -1) return;
+      node.setAttribute('data-alumnus', '');
+      var list = node.parentNode;
+      if (list && list.classList && (list.classList.contains('raw-list') || list.classList.contains('response-list'))) {
+        list.appendChild(node);
+      }
+      made += 1;
+    });
+    return made;
   }
 
   // The portal stores a name without the tag some exports add ("Jane Citizen [SSW]"),
@@ -128,7 +161,7 @@
   function personHref(people, name) {
     var own = Object.prototype.hasOwnProperty;
     if (own.call(people, name)) return people[name];
-    var plain = String(name || '').replace(/\s*\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+    var plain = plainName(name);
     return plain && own.call(people, plain) ? people[plain] : null;
   }
 
@@ -137,7 +170,7 @@
     doc = doc || (rootNode && rootNode.ownerDocument) || root.document;
     if (!doc) return 0;
     var made = 0;
-    markedIn(rootNode).forEach(function (node) {
+    markedIn(rootNode, 'data-person').forEach(function (node) {
       var parent = node.parentNode;
       if (!parent || node.getAttribute('data-person-linked') != null) return;
       if (parent.tagName === 'A') return;
@@ -157,15 +190,15 @@
     return made;
   }
 
-  // Names inside Alpine <template x-if> blocks (the "Show N more" lists) only
-  // reach the page when opened, so link those as they arrive.
-  function watchForNames(doc, people, MutationObserverCtor) {
+  // Names inside Alpine <template x-if> blocks (an opened question or person) only
+  // reach the page when opened, so link and mark those as they arrive.
+  function watchForNames(doc, visit, MutationObserverCtor) {
     if (!MutationObserverCtor || !doc.body) return;
     try {
       new MutationObserverCtor(function (records) {
         records.forEach(function (r) {
           Array.prototype.forEach.call(r.addedNodes || [], function (n) {
-            if (n.nodeType === 1) linkNames(n, people, doc);
+            if (n.nodeType === 1) visit(n);
           });
         });
       }).observe(doc.body, { childList: true, subtree: true });
@@ -200,16 +233,22 @@
           if (qid && Object.prototype.hasOwnProperty.call(questions, qid)) fillSlot(doc, slot, questions[qid]);
         });
         var people = data.people && typeof data.people === 'object' ? data.people : null;
-        if (people) {
-          linkNames(doc.body, people, doc);
-          watchForNames(doc, people, opts.MutationObserver);
+        var alumni = (Array.isArray(data.alumni) ? data.alumni : []).map(plainName).filter(Boolean);
+        if (people || alumni.length) {
+          var visit = function (node) {
+            if (people) linkNames(node, people, doc);
+            markAlumni(node, alumni);
+          };
+          visit(doc.body);
+          watchForNames(doc, visit, opts.MutationObserver);
         }
+        if (alumni.length && opts.onAlumni) opts.onAlumni(alumni);
         return true;
       })
       .catch(function () { return false; });
   }
 
-  var api = { start: start, linkNames: linkNames, fillSlot: fillSlot,
+  var api = { start: start, linkNames: linkNames, markAlumni: markAlumni, plainName: plainName, fillSlot: fillSlot,
               auDate: auDate, slugFromPath: slugFromPath, summaryText: summaryText };
 
   if (typeof module === 'object' && module.exports) {
@@ -218,7 +257,12 @@
     root.walrusHistory = api;
     if (root.document) {
       start({ document: root.document, location: root.location,
-              fetch: root.fetch && root.fetch.bind(root), MutationObserver: root.MutationObserver });
+              fetch: root.fetch && root.fetch.bind(root), MutationObserver: root.MutationObserver,
+              // kept as well as sent: Alpine may start after the answer arrives
+              onAlumni: function (names) {
+                root.walrusAlumni = names;
+                root.dispatchEvent(new root.CustomEvent('walrus-alumni', { detail: names }));
+              } });
     }
   }
 })(this);

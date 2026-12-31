@@ -364,7 +364,7 @@ def blockers_sit_below_the_divider_only_when_present(html):
     n = nav(out)
     assert n.find("ds-navdivider") < n.find(">People<") < n.find(">Blockers<"), n
     ids = json.loads(re.search(r"chapters: (\[.*?\])", out).group(1))
-    assert ids[-2:] == ["people", "blockers"], ids     # #blockers links directly
+    assert ids[-3:] == ["people", "blockers", "info"], ids     # #blockers links directly
     section = chapter(out, "blockers")
     assert section and "the pricing sign-off" in section
     # outside the story: no Next button, and the story's last chapter still ends it
@@ -379,7 +379,7 @@ def people_sort_orders_by_name_and_by_rating():
                 "textResponses": [], "flags": [], "photoUrl": None}
     html = bd.render_people_cards({"respondents": [
         person("cara Lee", 3.5), person("Bob Jones", None), person("Alice Smith", 4.0), person("Dan Wu", 4.0)]})
-    ranks = re.findall(r"order: peopleSort === 'rating' \? (\d+) : (\d+)", html)
+    ranks = re.findall(r"'--rank': peopleSort === 'rating' \? (\d+) : (\d+)", html)
     rating = [int(r) for r, _ in ranks]
     alpha = [int(a) for _, a in ranks]
     assert alpha == [2, 1, 0, 3], alpha      # Alice, Bob, cara, Dan (case ignored)
@@ -400,7 +400,7 @@ def all_questions_tab_lists_every_question_and_answer(html):
     # verbatim answers, a jump to the person, and the blanks named
     assert "Every week" in section and "Removed stale rules." in section
     assert "showPerson('bob-jones')" in section
-    assert "No answer (3):" in section                              # Q2: only Bob of 4 people
+    assert re.search(r'No answer \(<span x-text="listed\(names\)\.length">3</span>\)', section)                              # Q2: only Bob of 4 people
     assert "0 of 4 answered" in section                             # Q3 nobody answered
     assert "ds-nextbtn" not in section                              # outside the story
 
@@ -420,10 +420,143 @@ def multi_select_answers_render_as_chips():
     c["context"]["questions"].append({"qid": "q6", "number": "Q6", "type": "multi-select",
                                       "text": "Which tools?", "options": ["A", "B"]})
     c["questionBreakdown"].append({"id": "q6", "number": "Q6", "kind": "multi-select", "text": "Which tools?",
+                                   "responseCount": 1, "distribution": {"Copilot": 1, "Claude Code": 1},
                                    "individualResponses": [{"respondent": "Dan Wu", "value": "Copilot; Claude Code"}]})
     section = chapter(render(c), "questions")
     assert '<span class="opt-chip">Copilot</span>' in section
-    assert '<span class="opt-chip">Claude Code <strong>1</strong></span>' in section   # tally
+    # several picks each, so the shares are not parts of one whole: bars, not a pie
+    card = section[section.index('data-question-card="Q6"'):]
+    assert "answer-pie" not in card and "100% · 1 of 1" in card, card[:800]
+
+
+def a_no_answer_carries_a_cross():
+    """Every choice answer that is a No reads "❌ No", wherever the page prints it.
+    Written answers stay verbatim unless the whole answer is "No"."""
+    for text in ("No", "no", "No.", "No – I didn't get coaching", "No, but it looks interesting!"):
+        assert bd.mark_no(text) == "❌ " + text, text
+    assert bd.mark_no("1. No") == "1. ❌ No"
+    for text in ("Yes", "None", "Not yet", "Nobody", "N/A", "No idea", "No preference", "", "❌ No"):
+        assert bd.mark_no(text) == text, text
+    assert bd.mark_no("No, I use clapping", whole=True) == "No, I use clapping"
+    assert bd.mark_no("No", whole=True) == "❌ No"
+
+    c = copy.deepcopy(FIXTURE)
+    c["context"]["questions"].append({"qid": "q6", "number": "Q6", "type": "single-select",
+                                      "text": "Do you set goals?", "options": ["Yes", "No"]})
+    c["questionBreakdown"].append({
+        "id": "q6", "number": "Q6", "kind": "single-select", "text": "Do you set goals?", "responseCount": 2,
+        "distribution": {"Yes": 1, "No": 1},
+        "individualResponses": [{"respondent": "Dan Wu", "value": "No"}, {"respondent": "Bob Jones", "value": "Yes"}]})
+    html = render(c)
+    for cid in ("topic", "team", "questions", "people"):
+        section = chapter(html, cid)
+        assert "❌ No" in section, cid
+        assert not re.search(r">No[ <]", section.replace(">No answer", "")), cid
+
+
+def what_we_asked_opens_every_answer(html):
+    """Each question in "What we asked" opens its answers in place: the same
+    list All questions shows, so the two can never disagree."""
+    t = chapter(html, "topic")
+    assert "Every week" in t and "Removed stale rules." in t
+    assert "showPerson('bob-jones')" in t
+    assert "1 of 4 answered" in t
+    assert t.count("See 1 answer") >= 1
+    # Q3 has no answers: nothing to open
+    row = re.search(r'data-asked="Q3".*?</li>', t, re.S).group(0)
+    assert "0 of 4 answered" in row and "<button" not in row
+    # closed until clicked, and in a <template> so the page draws no faster or slower for it
+    row = re.search(r'data-asked="Q2".*?</li>', t, re.S).group(0)
+    assert "open: false" in row and '<template x-if="open">' in row
+
+
+def choice_answers_get_the_right_chart():
+    def q(dist, kind="single-select", **extra):
+        return {"type": kind, "stats": dict({"kind": kind, "distribution": dist,
+                                             "responseCount": sum(dist.values())}, **extra)}
+    pie = bd._answers_chart(q({"Yes": 16, "No": 14, "Yes, kind of...": 28}))
+    assert pie.count("<circle") == 3 and "❌ No" in pie and "28 · 48%" in pie, pie
+    # slices fill the ring once: each starts where the last ended
+    offsets = [float(o) for o in re.findall(r'stroke-dashoffset="([-\d.]+)"', pie)]
+    # dash + gap must be the whole ring, or a slice that passes the start is cut short
+    for dash, gap in re.findall(r'stroke-dasharray="([\d.]+) ([\d.]+)"', pie):
+        assert abs(float(dash) + float(gap) - 100) < 0.02, (dash, gap)
+    assert offsets == [25.0, round(25 - 1600 / 58, 2), round(25 - 3000 / 58, 2)], offsets
+    # same N/A-free base as the beat, write-ins pooled in grey
+    pooled = bd._answers_chart(q({"Yes": 3, "No": 1, "N/A": 2, "My own": 1}, percentages={"Yes": 60, "No": 20, "My own": 20},
+                                 base=5, naOptions=["N/A"], writeIns=["My own"], otherCount=1, otherPercent=20))
+    assert "Other (write-in)" in pooled and bd._PIE_OTHER in pooled and "My own" not in pooled
+    assert "Share of 5 who answered (2 N/A left out)" in pooled
+    # too many slices to tell apart, one answer only, ratings and free text
+    assert "answer-pie" not in bd._answers_chart(q({c: 1 for c in "ABCDEF"}))
+    assert "answer-pie" not in bd._answers_chart(q({"Yes": 4}))
+    assert "Average" in bd._answers_chart(q({"5": 2, "4": 1}, "rating", mean=4.7))
+    assert bd._answers_chart({"type": "free-text", "stats": None}) == ""
+
+
+def the_oldest_runs_still_show_their_answers():
+    """Runs with no catalogue stored no question numbers; the answers must still
+    reach the numbers the page gives those questions."""
+    c = without(context=None, story=None)
+    for q in c["questionBreakdown"] + c["freeTextQuestions"]:
+        q.pop("number", None)
+    html = render(c)
+    for cid in ("topic", "questions"):
+        section = chapter(html, cid)
+        assert "showPerson(" in section and "Removed stale rules." in section, cid
+
+
+def info_tab_says_where_the_report_came_from():
+    """Last button in the sidebar and the phone row. It states only what the
+    report recorded, and tells the team's answers from the AI's writing."""
+    html = render(FIXTURE)
+    aside = re.search(r'<aside.*?</aside>', html, re.S).group(0)
+    assert re.findall(r"go\('(\w+)'\)", aside)[-1] == "info"
+    assert json.loads(re.search(r"chapters: (\[.*?\])", html).group(1))[-1] == "info"
+    bare = chapter(html, "info")
+    assert "Microsoft Forms" in bare and "51 people" in bare and "Written by AI" in bare
+    assert "Page last updated" in bare and "no record of its quotes being checked" in bare
+    for absent in ("File:", ">Analysed<", "Report ID", "repeat submission", "None"):
+        assert absent not in bare, absent
+
+    c = dict(FIXTURE, consolidationNotes={
+        "bulkDataSource": "raw survey file: data.xlsx", "repeatSubmissions": 1,
+        "quoteVerification": {"checked": 145, "repaired": 2, "dropped": 0}})
+    week = {"weekId": "2026-10-23-ctf-ai", "fileName": "CTF <AI>.xlsx", "processedAt": "2026-10-25T21:05:00Z"}
+    full = bd.render_info_tab(c, week, now="2026-12-31T00:00:00Z")
+    assert "File: CTF &lt;AI&gt;.xlsx" in full and "2026-10-23-ctf-ai" in full
+    assert 'datetime="2026-10-25T21:05:00Z"' in full and "25/10/2026 21:05 UTC" in full
+    assert 'datetime="2026-12-31T00:00:00Z"' in full
+    assert "1 repeat submission left out" in full
+    assert "145 quotes checked against the export (2 corrected)." in full
+    # a first render has no week.json: the consolidation's own record is used
+    first = bd.render_info_tab(dict(c, metadata=dict(c["metadata"], sourceFile="week.xlsx",
+                                                     processedAt="2026-10-25T21:00:00Z")))
+    assert "File: week.xlsx" in first and "2026-10-25T21:00:00Z" in first
+
+
+def alumni_can_be_sorted_last_and_hidden(html):
+    """The page can't know who has left SSW; the portal says so when it opens. So
+    each person's row and card is marked, and the box waits for that answer."""
+    people, questions, topic = (chapter(html, cid) for cid in ("people", "questions", "topic"))
+    assert 'data-person-card="alice-smith" data-respondent="Alice Smith"' in people
+    for section in (questions, topic):
+        assert re.search(r'class="raw-row" data-respondent="Bob Jones"', section)
+    assert 'class="response-item" data-respondent="' in chapter(html, "words")
+    boxes = re.findall(r'<label class="alumni-box[^>]*>', html)
+    # What we asked, People, All questions and the story chapters' toolbar
+    assert len(boxes) == 4 and all('x-show="alumni.length" x-cloak' in b for b in boxes), boxes
+
+
+def show_all_reveals_every_response():
+    """One flat list cut by CSS. It used to be an Alpine x-if holding many rows,
+    which draws only the first of them: "Show 31 more" showed one."""
+    items = [{"respondent": f"P{i}", "value": "Yes"} for i in range(25)]
+    out = bd.paginated_responses(items, bd._text_response_item)
+    assert out.count('class="response-item"') == 25 and "x-if" not in out
+    assert "response-list--head" in out and "Show all 25 responses" in out
+    short = bd.paginated_responses(items[:20], bd._text_response_item)
+    assert "response-list--head" not in short and "<button" not in short
 
 
 def back_to_portal_link_is_hidden_until_the_portal_answers(html):
@@ -444,6 +577,13 @@ def main():
     all_questions_tab_lists_every_question_and_answer(html)
     people_cards_show_every_question_with_blanks(html)
     multi_select_answers_render_as_chips()
+    a_no_answer_carries_a_cross()
+    what_we_asked_opens_every_answer(html)
+    choice_answers_get_the_right_chart()
+    the_oldest_runs_still_show_their_answers()
+    info_tab_says_where_the_report_came_from()
+    alumni_can_be_sorted_last_and_hidden(html)
+    show_all_reveals_every_response()
     back_to_portal_link_is_hidden_until_the_portal_answers(html)
     raw_answers_are_escaped()
     test_beat_shows_headline_tag_and_base(html)

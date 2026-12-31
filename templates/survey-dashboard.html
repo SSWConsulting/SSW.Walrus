@@ -30,7 +30,13 @@
                 activeTab: 'topic',
                 searchQuery: '',
                 peopleSort: 'alpha',
+                // Names of people in this report who have left SSW, from the portal
+                // (walrus-history.js). Empty on surge or a local file: no box, no sorting.
+                alumni: [],
+                hideAlumni: false,
                 init() {
+                    this.alumni = window.walrusAlumni || [];
+                    window.addEventListener('walrus-alumni', e => { this.alumni = e.detail; });
                     const h = location.hash.slice(1);
                     if (this.chapters.includes(h)) this.activeTab = h;
                     this.$watch('activeTab', v => history.replaceState(null, '', '#' + v));
@@ -47,6 +53,12 @@
                 matches(index) {
                     const q = this.searchQuery.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
                     return !q || index.includes(q);
+                },
+                // A plain list of names, alumni last, or left out when they are hidden.
+                listed(names) {
+                    const left = n => this.alumni.includes(walrusHistory.plainName(n));
+                    const staff = names.filter(n => !left(n));
+                    return this.hideAlumni ? staff : staff.concat(names.filter(left));
                 },
                 reveal(event, key) {
                     setTimeout(() => window.dispatchEvent(new CustomEvent(event, { detail: key })));
@@ -382,6 +394,7 @@
             max-height: 400px;
             overflow-y: auto;
         }
+        .response-list--head > .response-item:nth-child(n+21) { display: none; }
         .response-item:nth-child(odd) {
             background-color: #FAFAFA;
         }
@@ -442,6 +455,20 @@
             background: #F4F4F5;
             border-color: #CC4141;
         }
+        /* People who have left SSW: last in every list, tagged, hidden on request */
+        .alumni-box {
+            display: inline-flex; align-items: center; gap: 0.375rem; cursor: pointer;
+            font-size: 0.8rem; font-weight: 500; letter-spacing: 0; color: #333333; white-space: nowrap;
+        }
+        .alumni-box input, .search-toolbar .alumni-box input { flex: none; margin: 0; accent-color: #CC4141; }
+        .person-card { order: var(--rank); }
+        .person-card[data-alumnus] { order: calc(var(--rank) + 10000); }
+        [data-alumnus] .respondent-name::after {
+            content: "Alumni"; margin-left: 0.4rem; padding: 0.05rem 0.4rem; border-radius: 9999px;
+            background: #F4F4F5; color: #71717A; font-size: 0.7rem; font-weight: 500; white-space: nowrap;
+            display: inline-block;
+        }
+        .hide-alumni [data-alumnus] { display: none !important; }
         .sort-toggle {
             display: flex;
             align-items: center;
@@ -600,6 +627,7 @@
 <body>
     <div x-data="dashboard()"
          x-effect="if (!['people', 'questions'].includes(activeTab) && searchQuery !== '') searchQuery = ''"
+         :class="{ 'hide-alumni': hideAlumni }"
          class="ds-shell">
 
         <!-- DS Sidebar navigation -->
@@ -618,7 +646,9 @@
             <nav class="flex flex-col gap-1">
                 {{CHAPTER_NAV}}
             </nav>
-            <div class="mt-auto px-3 pt-6 text-[0.7rem] text-ssw-gray-400 leading-relaxed">
+            <!-- Info: about the report itself, apart from the chapters -->
+            <div class="mt-auto pt-6">{{INFO_NAV}}</div>
+            <div class="px-3 pt-3 text-[0.7rem] text-ssw-gray-400 leading-relaxed">
                 Chewing the Fat — weekly tech-topic digest
             </div>
         </aside>
@@ -667,6 +697,7 @@
                         <button @click="peopleSort = 'alpha'" :class="peopleSort === 'alpha' && 'active'" :aria-pressed="peopleSort === 'alpha'">A–Z</button>
                         <button @click="peopleSort = 'rating'" :class="peopleSort === 'rating' && 'active'" :aria-pressed="peopleSort === 'rating'">Avg rating</button>
                     </div>
+                    {{ALUMNI_BOX}}
                     <button @click="$dispatch('expand-all')" title="Expand all cards">Expand All</button>
                     <button @click="$dispatch('collapse-all')" title="Collapse all cards">Collapse All</button>
                 </div>
@@ -674,11 +705,13 @@
                 <div x-show="activeTab === 'questions'" x-cloak class="search-toolbar no-print">
                     <input type="text" x-model="searchQuery" placeholder="Filter answers by name or text..." aria-label="Filter answers by respondent name or answer text">
                     <button x-show="searchQuery.length > 0" @click="searchQuery = ''" title="Clear filter">&times; Clear</button>
+                    {{ALUMNI_BOX}}
                     <button @click="$dispatch('expand-all')" title="Expand all questions">Expand All</button>
                     <button @click="$dispatch('collapse-all')" title="Collapse all questions">Collapse All</button>
                 </div>
                 <!-- Story chapters with cards: expand/collapse only (no search box) -->
                 <div x-show="['team', 'words', 'takes'].includes(activeTab)" x-cloak class="search-toolbar no-print" style="justify-content:flex-end">
+                    {{ALUMNI_BOX}}
                     <button @click="$dispatch('expand-all')" title="Expand all cards">Expand All</button>
                     <button @click="$dispatch('collapse-all')" title="Collapse all cards">Collapse All</button>
                 </div>
@@ -754,6 +787,9 @@
 
             <!-- Blockers (below the divider, beside People; omitted when the survey has no standing blocked question) -->
             {{BLOCKERS_TAB}}
+
+            <!-- Info (bottom of the sidebar): data source, dates, what is AI-written -->
+            {{INFO_TAB}}
 
         </main>
 

@@ -118,6 +118,13 @@ pick it up automatically. Renderer notes worth knowing:
   verbatim and who left it blank; each People card lists every question with that person's
   answer or "No answer". Both read one answer matrix (`answer_matrix()`) built from the
   code-extracted arrays, and link to each other (a name opens the person, a Q tag the question).
+  "What we asked" in Chapter 1 opens the same answer list per question. Each list starts with a
+  chart: a pie for a single choice with 2–5 answers, bars for the rest.
+- **Alumni** — `/api/history/{slug}` also names the respondents who have left SSW. `walrus-history.js` moves
+  their rows last and tags them, and "Hide alumni" takes them out. Charts and counts still include them.
+- **Info** — the last button in the sidebar: data source, file name, dates, and which parts are the
+  team's answers and which are AI writing. The renderer reads the week's `week.json` when it sits next to
+  `consolidated.json` (`rerender-dashboards.js` puts it there).
 - **Back to the portal** — an "All CTFs" button in the top bar links to `/`. It shows only
   when `/auth/me` answers, so it never appears on surge or a local file.
 - **Report a bug** — YakShaver's widget, loaded from the same `/auth/me` answer (see

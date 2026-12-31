@@ -78,7 +78,7 @@ async function readJson(container, name) {
   return JSON.parse((await container.getBlobClient(name).downloadToBuffer()).toString('utf8'));
 }
 
-async function rerenderWeek({ weekId, slug, dataContainer, reportsContainer, renderer, workDir }) {
+async function rerenderWeek({ weekId, slug, manifest, dataContainer, reportsContainer, renderer, workDir }) {
   const reserved = reservedSlugError(slug);
   if (reserved) throw new Error(reserved);
   const dir = fs.mkdtempSync(path.join(workDir, `${weekId}-`));
@@ -88,6 +88,8 @@ async function rerenderWeek({ weekId, slug, dataContainer, reportsContainer, ren
   fs.mkdirSync(dashboardDir);
   fs.writeFileSync(consolidatedPath,
     await dataContainer.getBlobClient(`weeks/${weekId}/consolidated.json`).downloadToBuffer());
+  // The Info tab reads the original file name and the processing time from it.
+  fs.writeFileSync(path.join(dir, 'week.json'), JSON.stringify(manifest));
   for (const name of RECAP_FILES) {
     if (await reportsContainer.getBlobClient(`${slug}/${name}`).exists()) {
       fs.writeFileSync(path.join(dashboardDir, name), '');
@@ -120,6 +122,7 @@ async function rerenderDashboards({
   // every stored week, even for an --only run.
   const owner = new Map();   // slug -> { weekId, processedAt }
   const slugOf = new Map();  // weekId -> slug, for the weeks this run renders
+  const manifests = new Map();  // weekId -> its week.json
   for (const weekId of all) {
     const mine = !only || weekId === only;
     let manifest;
@@ -137,7 +140,10 @@ async function rerenderDashboards({
       }
       continue;
     }
-    if (mine) slugOf.set(weekId, slug);
+    if (mine) {
+      slugOf.set(weekId, slug);
+      manifests.set(weekId, manifest);
+    }
     const at = String(manifest.processedAt || '');
     const cur = owner.get(slug);
     if (!cur || at > cur.processedAt || (at === cur.processedAt && weekId > cur.weekId)) {
@@ -152,7 +158,7 @@ async function rerenderDashboards({
       continue;
     }
     try {
-      await rerenderWeek({ weekId, slug, dataContainer, reportsContainer, renderer, workDir });
+      await rerenderWeek({ weekId, slug, manifest: manifests.get(weekId), dataContainer, reportsContainer, renderer, workDir });
       result.rendered.push(weekId);
       logger.log(`[rerender] ${weekId} -> ${slug}/index.html`);
     } catch (err) {

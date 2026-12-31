@@ -76,6 +76,17 @@ async function run(containers, opts = {}) {
   }
 }
 
+test('the renderer gets the week\'s own week.json next to consolidated.json, for the Info tab', async () => {
+  const c = setup([['2026-11-20-ctf-bicep', 'bicep', 'Bicep'], ['2026-11-27-ctf-ai-cli', 'ai-cli-tools', 'AI CLI tools']]);
+  const seen = {};
+  await run(c, { renderer: async (paths) => {
+    const w = JSON.parse(fs.readFileSync(path.join(path.dirname(paths.consolidatedPath), 'week.json'), 'utf8'));
+    seen[JSON.parse(fs.readFileSync(paths.consolidatedPath, 'utf8')).metadata.topic] = w.weekId;
+    await fakeRenderer(paths);
+  } });
+  assert.deepEqual(seen, { Bicep: '2026-11-20-ctf-bicep', 'AI CLI tools': '2026-11-27-ctf-ai-cli' });
+});
+
 test('rerenders each stored week to its dashboard slug', async () => {
   const c = setup([['2026-11-20-ctf-bicep', 'bicep', 'Bicep'], ['2026-11-27-ctf-ai-cli', 'ai-cli-tools', 'AI CLI tools']]);
   const res = await run(c);

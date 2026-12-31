@@ -1853,6 +1853,10 @@ def main():
         "responseCount": response_count,
         "completionRate": whole(first(qmeta, "completionRate", default=100)) or 100,
         "dateRange": args.date or "",
+        # For the Info tab. The job sets FILE_NAME to the export's own name; the
+        # local copy is renamed (data.xlsx), so it is never used as the source.
+        "sourceFile": os.environ.get("FILE_NAME") or None,
+        "processedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "qualityScore": 90,
         "focusArea": args.focus,
         "surveyGroups": None,

@@ -618,7 +618,9 @@
             <nav class="flex flex-col gap-1">
                 {{CHAPTER_NAV}}
             </nav>
-            <div class="mt-auto px-3 pt-6 text-[0.7rem] text-ssw-gray-400 leading-relaxed">
+            <!-- Info: about the report itself, apart from the chapters -->
+            <div class="mt-auto pt-6">{{INFO_NAV}}</div>
+            <div class="px-3 pt-3 text-[0.7rem] text-ssw-gray-400 leading-relaxed">
                 Chewing the Fat — weekly tech-topic digest
             </div>
         </aside>
@@ -754,6 +756,9 @@
 
             <!-- Blockers (below the divider, beside People; omitted when the survey has no standing blocked question) -->
             {{BLOCKERS_TAB}}
+
+            <!-- Info (bottom of the sidebar): data source, dates, what is AI-written -->
+            {{INFO_TAB}}
 
         </main>
 

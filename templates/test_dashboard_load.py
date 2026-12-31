@@ -38,7 +38,7 @@ def mobile_chapter_row_is_styled_before_alpine_runs():
     # chips were bare text until Alpine started, then gained borders and shifted.
     html = bd.render_chapter_tabs(["topic", "team"], [("people", "People")])
     buttons = re.findall(r"<button[^>]*>", html)
-    assert len(buttons) == 3, buttons
+    assert len(buttons) == 4, buttons   # Info is always the last chip
     for b in buttons:
         static = re.search(r' class="([^"]*)"', b).group(1).split()
         assert {"bg-white", "border", "border-ssw-gray-200", "text-ssw-charcoal"} <= set(static), b

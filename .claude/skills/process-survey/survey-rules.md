@@ -198,7 +198,7 @@ Each chapter answers ONE question. Before writing content for any section, ask: 
 
 | Chapter | The ONE Question It Answers | Owns exclusively |
 |---|---|---|
-| **The topic** | "What was this week about, and what did we ask?" | Topic idea, rule/video/task boxes, the numbered question list, "Left out" |
+| **The topic** | "What was this week about, and what did we ask?" | Topic idea, rule/video/task boxes, the numbered question list (its answers stay closed until clicked), "Left out" |
 | **Where the team is at** | "How did the structured answers land?" | Story beats, per-question distributions ("See all answers"), rule/video ratings, team stance |
 | **In their own words** | "What is the team saying about the topic in their own words?" | Topic themes, their quotes, every free-text answer |
 | **Hot takes** | "Where did people disagree, and which answers stood out?" | Debates, standout answers |
@@ -210,9 +210,10 @@ Each chapter answers ONE question. Before writing content for any section, ask: 
 If something could fit two chapters, pick the MORE SPECIFIC one. **The "same topic" test:** if two items are about the same issue, they are the SAME TOPIC regardless of angle — merge them. A score is a beat; what people *said* is a theme; a disagreement is a debate; an adoption gap is a gap (not also a signal); an action is a recommendation.
 
 **Styling rules:**
-- **Built on the SSW Design System** (like SSW.Tiger). The dashboard uses a **DS app-shell**: a left **sidebar nav** (logo + the numbered chapters, a divider, All questions, People, `.ds-navitem`) + a **top bar** (an **"All CTFs" back button** to the portal home, the survey name + date), not top tabs. The Tailwind config (`templates/tailwind.config.js`, compiled into the page by `build-dashboard.py` — never the Play CDN `<script>` in the template) + the `<head>`'s `:root` tokens align to the DS (primary `#CD4242`, semantic success/warning/destructive tokens, `--radius-lg` 8px, DS raised/overlay shadows, **Inter + IBM Plex Mono** fonts). `.ssw-card` is redefined to inherit DS chrome (white surface, 10% border, raised shadow) so all generated cards pick it up automatically. On mobile (<1024px) the sidebar collapses to a horizontal chapter row. Don't reintroduce the old top-tab bar.
+- **Built on the SSW Design System** (like SSW.Tiger). The dashboard uses a **DS app-shell**: a left **sidebar nav** (logo + the numbered chapters, a divider, All questions, People, then Info at the very bottom, `.ds-navitem`) + a **top bar** (an **"All CTFs" back button** to the portal home, the survey name + date), not top tabs. The Tailwind config (`templates/tailwind.config.js`, compiled into the page by `build-dashboard.py` — never the Play CDN `<script>` in the template) + the `<head>`'s `:root` tokens align to the DS (primary `#CD4242`, semantic success/warning/destructive tokens, `--radius-lg` 8px, DS raised/overlay shadows, **Inter + IBM Plex Mono** fonts). `.ssw-card` is redefined to inherit DS chrome (white surface, 10% border, raised shadow) so all generated cards pick it up automatically. On mobile (<1024px) the sidebar collapses to a horizontal chapter row. Don't reintroduce the old top-tab bar.
 - In warning/alert sections (e.g. Hard Truths, Signals), keep body text black (`text-ssw-charcoal`). Only the section heading and border should use accent colors.
-- **Use emoji sparingly.** Do NOT decorate chapter names or section headings with emoji — meaning is carried by the colour system (red/amber/green borders and badges), not icons. The renderer (`build-dashboard.py`) and template are emoji-free; keep them that way.
+- **Use emoji sparingly.** Do NOT decorate chapter names or section headings with emoji — meaning is carried by the colour system (red/amber/green borders and badges), not icons. The renderer (`build-dashboard.py`) and template are emoji-free, with one exception below; keep them that way.
+- **A No reads `❌ No`.** `mark_no()` puts the cross in front of every choice answer that is a No ("No", "No – I didn't get coaching", "No, but…"; not "No idea", "None" or "Not yet"), wherever the page prints it: options, counts, charts, each person's answer and "Last time we asked". A written answer gets it only when the whole answer is "No"; quotes never do. It is display only, so never write `❌` into `consolidated.json`.
 
 **Color allowlist (STRICT — no other background colors permitted):**
 
@@ -231,7 +232,7 @@ Any color NOT in this table is **forbidden** as a background. No `bg-blue-*`, `b
 Primes the reader before any result. From `consolidated.json → context` (code-built question catalogue + the skill's `analysis/context.json`):
 - **Date line:** "Chewing the Fat · Friday {DD/MM/YYYY} · {N} people answered", then the topic title and `context.idea` (1–2 plain sentences).
 - **Three boxes**, each omitted when that week has none: **The rule they read** (title, 1–2 line summary, link), **The video** (title, length, "optional"), **The task** (title, summary).
-- **What we asked:** every topic question numbered Q1…Qn in form order — including the rule and video ratings, the "✨IMPORTANT" question and the "Any comments?" box, so every quote can be tagged. Each shows the plain-words `summary` (else the header), its type, and its form options. A header cut off in the export is marked **"summarised"** when a summary is shown. Options nobody picked (gaps in the `N.` numbering) appear only when the skill deduced them, marked **"(deduced)"**; one-off write-ins show as one "Other (write-in)" chip.
+- **What we asked:** every topic question numbered Q1…Qn in form order — including the rule and video ratings, the "✨IMPORTANT" question and the "Any comments?" box, so every quote can be tagged. Each shows the plain-words `summary` (else the header), its type, and its form options. A header cut off in the export is marked **"summarised"** when a summary is shown. Options nobody picked (gaps in the `N.` numbering) appear only when the skill deduced them, marked **"(deduced)"**; one-off write-ins show as one "Other (write-in)" chip. Each question also shows "N of M answered" and a **"See N answers"** button that opens every answer in place: the same list as All questions (`_answers_html()`), and a name there opens that person's card. A question nobody answered has no button.
 - **Left out:** one line naming the admin/context columns that get no number (lunch order, "are you blocked?" + its follow-up, the project name).
 - The recap video player, when `walkthrough.mp4` exists.
 
@@ -274,7 +275,8 @@ The hosts' best material: two people can take a side each.
 
 The uncurated view, for anyone who wants the data rather than the story. The chapters pick what to show; this tab shows everything.
 
-- **One card per topic question**, in form order (`context.questions`, or the legacy catalogue for an older run): Q tag, the plain-words summary, type, "N of M answered". Expanded: the form's own wording (when the summary differs), plain option counts for choice and rating questions, then **every person's answer verbatim**, A–Z, and a "No answer (n)" line naming the blanks.
+- **One card per topic question**, in form order (`context.questions`, or the legacy catalogue for an older run): Q tag, the plain-words summary, type, "N of M answered". Expanded: the form's own wording (when the summary differs), a chart (below), then **every person's answer verbatim**, A–Z, and a "No answer (n)" line naming the blanks.
+- **The chart** (`_answers_chart()`): a **pie** for a single choice with 2–5 answers (plus a grey "Other (write-in)"), each slice named in the legend with its count and share; **bars** for ratings, multi-select and longer lists, which a pie makes hard to compare. Free text has no chart. Shares come from `_choice_shares()`, the same N/A-free base as the Chapter 2 beat, so one question never shows two different percentages.
 - **Filter box** — matches a person's name or the answer text (punctuation ignored, so `agents.md` finds `AGENTS.md`). Matching cards open themselves.
 - **Click a name** to open that person's card on People; **click a Q tag** on a person's card to open that question here.
 - Data source: `questionBreakdown[].individualResponses` and `freeTextQuestions[].responses` — the code-extracted arrays, never agent text. Admin columns (lunch order, project name, the blocked question) are not topic questions and stay out, as in "Left out".
@@ -284,6 +286,14 @@ The uncurated view, for anyone who wants the data rather than the story. The cha
 - **Search** — filter by respondent name (`searchQuery` is shared with the All questions filter and cleared on leaving those two tabs).
 - **Respondent cards** (Alpine.js, expandable): name with **SSW profile photo** (initials fallback when unresolved or the photo 404s), average score, "Answered N of M questions", flags, score bar. Expanded: **every topic question in form order** with this person's answer (rating with a score bar, choices, free text) or "No answer". Anyone who appears in the answers gets a card.
 - Data source: `consolidated.json → people.respondents[]` for the card header, the same answer matrix as All questions for the body. An older run with no question catalogue falls back to `numericResponses` / `textResponses`.
+
+### Info (bottom of the sidebar)
+
+About the report itself, for every dashboard, so it sits apart from the chapters: the last sidebar button, and the last chip in the phone row. Built by `render_info_tab()`; no agent writes any of it.
+
+- **About this report:** data source and file name, survey date, people who answered (and repeat submissions left out), question counts, when it was analysed, when the page was last updated, and the report ID (`weekId`). Times show in Sydney time. A deploy redraws every past report, so "Page last updated" is not the analysis date.
+- **How to read it:** which parts are the team's answers, which parts AI wrote, how many quotes were checked against the export, what was added for display, and privacy.
+- **State only what the report recorded.** The file name, time and ID come from the stored `week.json` (else `metadata.sourceFile` / `metadata.processedAt`), the checks from `consolidationNotes`. A row with nothing behind it is left out, and a report with no quote check says so.
 
 ### Back to the portal
 

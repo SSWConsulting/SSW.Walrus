@@ -28,6 +28,13 @@
     try { return decodeURIComponent(first); } catch (e) { return null; }
   }
 
+  // Same rule as mark_no() in build-dashboard.py: a choice that is a No gets a cross.
+  function markNo(option) {
+    return String(option).replace(
+      /^(\s*\d+\.\s*)?(?=no(?:\s*$|[.,;:!(]|\s*[–—]|\s+[-(]|\s+(?:i|we|but|and|not)\b))/i,
+      function (m, num) { return (num || '') + '❌ '; });
+  }
+
   function summaryText(s) {
     if (!s || typeof s !== 'object') return '';
     if (s.type === 'rating') {
@@ -39,7 +46,7 @@
     if (s.type === 'choice') {
       var top = (Array.isArray(s.top) ? s.top : []).filter(function (t) { return t && t.option != null; });
       if (!top.length) return '';
-      var parts = top.map(function (t) { return String(t.option) + ' ' + Math.round(Number(t.percent) || 0) + '%'; });
+      var parts = top.map(function (t) { return markNo(t.option) + ' ' + Math.round(Number(t.percent) || 0) + '%'; });
       return parts.join(', ') + (s.base ? ' of ' + s.base : '');
     }
     return '';

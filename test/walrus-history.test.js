@@ -224,6 +224,13 @@ test('fills slot with "Last time we asked" for before and "Asked again" for afte
   assert.equal(slotOf(document, 'q3').childNodes.length, 0);
 });
 
+test('a No option carries a cross, as everywhere else on the dashboard', () => {
+  const text = (option) => walrusHistory.summaryText({ type: 'choice', base: 0, top: [{ option, percent: 40 }] });
+  assert.equal(text('No'), '❌ No 40%');
+  assert.equal(text('No – I prefer feedback at the end'), '❌ No – I prefer feedback at the end 40%');
+  for (const other of ['Yes', 'None', 'No idea', 'Not yet']) assert.equal(text(other), other + ' 40%');
+});
+
 test('several later weeks are listed newest first under "Asked again"', async () => {
   const { document } = makePage();
   const later = (date, slug) => ({ ...HISTORY.questions.q2[2], surveyDate: date, dashboardSlug: slug });

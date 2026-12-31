@@ -224,6 +224,43 @@ test('fills slot with "Last time we asked" for before and "Asked again" for afte
   assert.equal(slotOf(document, 'q3').childNodes.length, 0);
 });
 
+test('alumni rows are marked and moved last in their list, once; cards and staff stay put', async () => {
+  const row = (name) => h('div', { class: 'raw-row', 'data-respondent': name }, name);
+  const list = h('div', { class: 'raw-list' }, row('Ann Left'), row('Bob Here'), row('Cy Left [SSW]'), row('Di Here'));
+  const cards = h('div', { class: 'flex' }, row('Ann Left'), row('Bob Here'));
+  const { document, body } = makePage();
+  body.appendChild(list);
+  body.appendChild(cards);
+  const told = [];
+  let observed;
+  const Observer = function (cb) { observed = cb; this.observe = () => {}; };
+  await walrusHistory.start({ document, location: PORTAL, MutationObserver: Observer, onAlumni: (n) => told.push(n),
+                              fetch: okFetch({ ...HISTORY, alumni: ['Ann Left', 'Cy Left'] }, []) });
+  const names = (el) => el.children.map((c) => c.getAttribute('data-respondent'));
+  assert.deepEqual(names(list), ['Bob Here', 'Di Here', 'Ann Left', 'Cy Left [SSW]']);
+  assert.deepEqual(names(cards), ['Ann Left', 'Bob Here'], 'cards are ordered by CSS');
+  assert.equal(body.querySelectorAll('[data-alumnus]').length, 3);
+  assert.deepEqual(told, [['Ann Left', 'Cy Left']]);
+  assert.equal(walrusHistory.markAlumni(body, ['Ann Left', 'Cy Left']), 0, 'a moved row is not moved again');
+
+  // a list that opens later is sorted as it arrives
+  const later = h('div', { class: 'response-list' }, row('Ann Left'), row('Bob Here'));
+  body.appendChild(later);
+  observed([{ addedNodes: [later] }]);
+  assert.deepEqual(names(later), ['Bob Here', 'Ann Left']);
+});
+
+test('no alumni in the answer (an older portal, or none that week) leaves the page alone', async () => {
+  for (const alumni of [undefined, [], 'nope']) {
+    const { document, body } = makePage();
+    body.appendChild(h('div', { class: 'raw-list' }, h('div', { 'data-respondent': 'Jane Citizen' })));
+    let told = 0;
+    await walrusHistory.start({ document, location: PORTAL, fetch: okFetch({ ...HISTORY, alumni }, []), onAlumni: () => { told += 1; } });
+    assert.equal(told, 0);
+    assert.equal(body.querySelectorAll('[data-alumnus]').length, 0);
+  }
+});
+
 test('a No option carries a cross, as everywhere else on the dashboard', () => {
   const text = (option) => walrusHistory.summaryText({ type: 'choice', base: 0, top: [{ option, percent: 40 }] });
   assert.equal(text('No'), '❌ No 40%');

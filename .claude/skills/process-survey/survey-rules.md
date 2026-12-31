@@ -287,6 +287,12 @@ The uncurated view, for anyone who wants the data rather than the story. The cha
 - **Respondent cards** (Alpine.js, expandable): name with **SSW profile photo** (initials fallback when unresolved or the photo 404s), average score, "Answered N of M questions", flags, score bar. Expanded: **every topic question in form order** with this person's answer (rating with a score bar, choices, free text) or "No answer". Anyone who appears in the answers gets a card.
 - Data source: `consolidated.json → people.respondents[]` for the card header, the same answer matrix as All questions for the body. An older run with no question catalogue falls back to `numericResponses` / `textResponses`.
 
+### Alumni (people who have left SSW)
+
+- In every list of people's answers, and on People in both sort orders, alumni come **last** with an "Alumni" tag. A **"Hide alumni (n)"** box, unticked by default, takes them out. It is one switch for the whole report: What we asked, All questions, People and "See all answers".
+- **Charts, counts and percentages always include them**, and so do the chosen quotes, themes, hot takes and Blockers. Hiding someone never changes a result.
+- **Live, not baked in.** `walrus-history.js` gets the names from the portal's `/api/history/{slug}` (`alumni`, from the SSW.People roster), so a report needs no re-render when someone leaves. On surge or a local file there is no box and nothing is sorted. A new list of people must put `respondent_attr(name)` on each row.
+
 ### Info (bottom of the sidebar)
 
 About the report itself, for every dashboard, so it sits apart from the chapters: the last sidebar button, and the last chip in the phone row. Built by `render_info_tab()`; no agent writes any of it.

@@ -252,21 +252,31 @@ def history_slots(qs, slotted=None):
     return "".join(out)
 
 
+def respondent_attr(name):
+    """Marks a row or card as one person's, so walrus-history.js can sort it last
+    and hide it once the portal says they have left SSW."""
+    return f' data-respondent="{esc(name)}"' if name else ""
+
+
+def alumni_box():
+    """The "Hide alumni" box. Shown only when the portal names alumni in this report;
+    every box on the page is the same switch."""
+    return ('<label class="alumni-box no-print" x-show="alumni.length" x-cloak '
+            'title="People who have left SSW. Charts, counts and percentages still include them.">'
+            '<input type="checkbox" x-model="hideAlumni"> '
+            '<span x-text="`Hide alumni (${alumni.length})`">Hide alumni</span></label>')
+
+
 def paginated_responses(items, render_item, noun="responses"):
-    """First 20 visible, the rest behind a Show-more (Alpine showAll)."""
-    head = items[:20]
-    tail = items[20:]
-    html_parts = [render_item(it) for it in head]
-    if tail:
-        html_parts.append(
-            '<template x-if="!showAll">'
-            f'<button class="show-more-btn" @click="showAll = true">Show {len(tail)} more {noun}</button>'
-            '</template>'
-        )
-        html_parts.append(
-            '<template x-if="showAll">' + "".join(render_item(it) for it in tail) + '</template>'
-        )
-    return "".join(html_parts)
+    """A response list: first 20 visible, the rest behind a Show-all (Alpine showAll).
+    One flat list, cut by CSS, so alumni can move to its real end."""
+    rows = "".join(render_item(it) for it in items)
+    if len(items) <= 20:
+        return f'<div class="response-list">{rows}</div>'
+    return (
+        f'<div class="response-list" :class="{{ \'response-list--head\': !showAll }}">{rows}</div>'
+        f'<button class="show-more-btn" x-show="!showAll" @click="showAll = true">Show all {len(items)} {noun}</button>'
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -363,8 +373,8 @@ def _card_title(q):
 
 def _rating_response_item(r):
     return (
-        '<div class="response-item flex items-center justify-between gap-3">'
-        f'{person_name(r.get("respondent"), "text-ssw-charcoal") or "<span></span>"}'
+        f'<div class="response-item flex items-center justify-between gap-3"{respondent_attr(r.get("respondent"))}>'
+        f'{person_name(r.get("respondent"), "respondent-name text-ssw-charcoal") or "<span></span>"}'
         f'<span class="font-bold text-ssw-charcoal">{esc(r.get("value"))}</span></div>'
     )
 
@@ -373,8 +383,8 @@ def _text_response_item(r):
     # choice answers arrive as `value`, written ones as `text`
     answer = mark_no(r["text"], whole=True) if r.get("text") else mark_no(r.get("value"))
     return (
-        '<div class="response-item">'
-        f'<p class="font-semibold text-ssw-charcoal text-xs mb-0.5">{person_name(r.get("respondent"))}</p>'
+        f'<div class="response-item"{respondent_attr(r.get("respondent"))}>'
+        f'<p class="respondent-name font-semibold text-ssw-charcoal text-xs mb-0.5">{person_name(r.get("respondent"))}</p>'
         f'<p class="text-ssw-gray-600">{esc(answer)}</p></div>'
     )
 
@@ -424,9 +434,8 @@ def render_rating_card(q):
         + (f'<span>Benchmark: {esc(q.get("benchmark"))}</span>' if q.get("benchmark") else "")
         + '</div>'
         + '<h4 class="text-sm font-semibold text-ssw-charcoal mt-4 mb-2">Individual Responses</h4>'
-        + '<div class="response-list">'
         + paginated_responses(responses, _rating_response_item)
-        + '</div></div></template>'
+        + '</div></template>'
     )
 
     return (
@@ -490,9 +499,8 @@ def render_choice_card(q):
         + '<h4 class="text-sm font-semibold text-ssw-charcoal mb-2">Option tally</h4>'
         + "".join(bars)
         + '<h4 class="text-sm font-semibold text-ssw-charcoal mt-4 mb-2">Individual Responses</h4>'
-        + '<div class="response-list">'
         + paginated_responses(responses, _text_response_item)
-        + '</div></div></template>'
+        + '</div></template>'
     )
 
     return (
@@ -536,7 +544,7 @@ def render_freetext_card(q):
         inner = curated_html + show_all
     else:
         # nothing substantive to curate — just show them all
-        inner = '<div class="response-list">' + paginated_responses(responses, _text_response_item) + '</div>'
+        inner = paginated_responses(responses, _text_response_item)
 
     body = '<template x-if="open"><div class="question-card-body p-4">' + inner + '</div></template>'
 
@@ -782,7 +790,7 @@ def _jump_name(name, photos):
         f'<button type="button" class="raw-person" @click="showPerson(\'{person_key(name)}\')" '
         f'title="See everything {esc(name)} answered">'
         f'{avatar_html(name, (photos or {}).get(name), 28, link=False)}'
-        f'<span class="font-semibold text-sm text-ssw-charcoal">{esc(name)}</span></button>'
+        f'<span class="respondent-name font-semibold text-sm text-ssw-charcoal">{esc(name)}</span></button>'
     )
 
 
@@ -796,7 +804,7 @@ def _answers_html(q, names, photos):
     for name in sorted(q["answers"], key=lambda n: str(n).casefold()):
         v = q["answers"][name]
         rows.append(
-            f'<div class="raw-row" data-s="{esc(_raw_index(name, _answer_search_text(q, v)))}" '
+            f'<div class="raw-row"{respondent_attr(name)} data-s="{esc(_raw_index(name, _answer_search_text(q, v)))}" '
             'x-show="matches($el.dataset.s)">'
             f'{_jump_name(name, photos)}<div class="min-w-0 flex-1">{_raw_answer_html(q, v)}</div></div>'
         )
@@ -809,8 +817,10 @@ def _answers_html(q, names, photos):
         + (f'<div class="max-w-2xl mb-6">{chart}</div>' if chart else "")
         + (f'<div class="raw-list">{"".join(rows)}</div>' if rows
            else '<p class="text-sm text-ssw-gray-500">Nobody answered this question.</p>')
-        + (f'<p class="text-xs text-ssw-gray-500 mt-4" x-show="!searchQuery"><span class="font-semibold">No answer ({len(blank)}):</span> '
-           f'{esc(", ".join(blank))}</p>' if blank and rows else "")
+        + (f'<p class="text-xs text-ssw-gray-500 mt-4" x-data="{{ names: $el.dataset.names.split(\'|\') }}" '
+           f'data-names="{esc("|".join(str(n) for n in blank))}" x-show="!searchQuery && listed(names).length">'
+           f'<span class="font-semibold">No answer (<span x-text="listed(names).length">{len(blank)}</span>):</span> '
+           f'<span x-text="listed(names).join(\', \')">{esc(", ".join(blank))}</span></p>' if blank and rows else "")
     )
 
 
@@ -892,7 +902,8 @@ def render_people_cards(people, matrix=None):
         return (str(respondents[i].get("name", "")).casefold(), i)
 
     # Each card carries its position in both orders, and the People toolbar
-    # switches the CSS `order` between them. People with no average go last.
+    # switches the CSS `order` (--rank) between them. People with no average go
+    # last, and alumni after everyone.
     by_name = sorted(range(len(respondents)), key=_name_key)
     by_rating = sorted(range(len(respondents)),
                        key=lambda i: (_avg(respondents[i]) is None,
@@ -952,17 +963,17 @@ def render_people_cards(people, matrix=None):
         avg_label = f'{avg}/5' if avg is not None else '—'
         pk = person_key(name)
         cards.append(
-            f'<div x-data="{{ open: false }}" data-person-card="{pk}" '
+            f'<div x-data="{{ open: false }}" data-person-card="{pk}"{respondent_attr(name)} '
             '@expand-all.window="open = true" @collapse-all.window="open = false" '
             f'@open-person.window="if ($event.detail === \'{pk}\') {{ open = true; $nextTick(() => walrusScrollTo($el)) }}" '
             f'x-show="!searchQuery || \'{idx}\'.includes(searchQuery.toLowerCase())" '
-            f':style="{{ order: peopleSort === \'rating\' ? {rating_rank[i]} : {alpha_rank[i]} }}" '
-            'class="bg-white rounded-lg border border-ssw-gray-200 overflow-hidden">'
+            f':style="{{ \'--rank\': peopleSort === \'rating\' ? {rating_rank[i]} : {alpha_rank[i]} }}" '
+            'class="person-card bg-white rounded-lg border border-ssw-gray-200 overflow-hidden">'
             '<div class="question-card-header p-4 flex items-center justify-between" @click="open = !open">'
             '<div class="flex items-center gap-3 flex-1">'
             f'{avatar_html(name, p.get("photoUrl"), 36)}'
             '<div class="flex-1">'
-            f'<p class="font-semibold text-ssw-charcoal">{person_name(name)}</p>'
+            f'<p class="respondent-name font-semibold text-ssw-charcoal">{person_name(name)}</p>'
             '<div class="flex items-center gap-3 mt-1 flex-wrap">'
             f'<span class="text-xs text-ssw-gray-500">Avg: {esc(avg_label)}</span>'
             f'<span class="text-xs text-ssw-gray-500">{esc(count_label)}</span>'
@@ -1461,8 +1472,10 @@ def render_topic_chapter(c, out_path):
         + '</section>'
         + (f'<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">{"".join(boxes)}</div>' if boxes else "")
         + '<section class="ssw-card p-6">'
-        '<h2 class="text-lg text-ssw-charcoal mb-2 flex items-center">'
+        '<div class="flex flex-wrap items-center justify-between gap-2 mb-2">'
+        '<h2 class="text-lg text-ssw-charcoal flex items-center">'
         '<span class="w-3 h-3 bg-ssw-red rounded-full mr-2"></span>What we asked</h2>'
+        f'{alumni_box()}</div>'
         f'<ul>{"".join(_question_row(q, asked.get(q.get("number")), matrix["names"], c.get("photos")) for q in questions)}</ul>'
         + (f'<p class="text-xs text-ssw-gray-500 mt-4"><strong>Left out:</strong> {esc(left_out)}</p>' if left_out else "")
         + '</section>'
@@ -1944,6 +1957,7 @@ def main():
     replacements = {
         "{{CHAPTER_IDS}}": json.dumps(present + [cid for cid, _ in extras + [INFO]]),
         "{{CHAPTER_NAV}}": render_chapter_nav(present, extras),
+        "{{ALUMNI_BOX}}": alumni_box(),
         "{{INFO_NAV}}": _nav_button(*INFO),
         "{{INFO_TAB}}": render_info_tab(c, load_week(consolidated_path)),
         "{{CHAPTER_TABS}}": render_chapter_tabs(present, extras),

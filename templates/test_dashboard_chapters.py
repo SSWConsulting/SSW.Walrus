@@ -379,7 +379,7 @@ def people_sort_orders_by_name_and_by_rating():
                 "textResponses": [], "flags": [], "photoUrl": None}
     html = bd.render_people_cards({"respondents": [
         person("cara Lee", 3.5), person("Bob Jones", None), person("Alice Smith", 4.0), person("Dan Wu", 4.0)]})
-    ranks = re.findall(r"order: peopleSort === 'rating' \? (\d+) : (\d+)", html)
+    ranks = re.findall(r"'--rank': peopleSort === 'rating' \? (\d+) : (\d+)", html)
     rating = [int(r) for r, _ in ranks]
     alpha = [int(a) for _, a in ranks]
     assert alpha == [2, 1, 0, 3], alpha      # Alice, Bob, cara, Dan (case ignored)
@@ -400,7 +400,7 @@ def all_questions_tab_lists_every_question_and_answer(html):
     # verbatim answers, a jump to the person, and the blanks named
     assert "Every week" in section and "Removed stale rules." in section
     assert "showPerson('bob-jones')" in section
-    assert "No answer (3):" in section                              # Q2: only Bob of 4 people
+    assert re.search(r'No answer \(<span x-text="listed\(names\)\.length">3</span>\)', section)                              # Q2: only Bob of 4 people
     assert "0 of 4 answered" in section                             # Q3 nobody answered
     assert "ds-nextbtn" not in section                              # outside the story
 
@@ -535,6 +535,30 @@ def info_tab_says_where_the_report_came_from():
     assert "File: week.xlsx" in first and "2026-10-25T21:00:00Z" in first
 
 
+def alumni_can_be_sorted_last_and_hidden(html):
+    """The page can't know who has left SSW; the portal says so when it opens. So
+    each person's row and card is marked, and the box waits for that answer."""
+    people, questions, topic = (chapter(html, cid) for cid in ("people", "questions", "topic"))
+    assert 'data-person-card="alice-smith" data-respondent="Alice Smith"' in people
+    for section in (questions, topic):
+        assert re.search(r'class="raw-row" data-respondent="Bob Jones"', section)
+    assert 'class="response-item" data-respondent="' in chapter(html, "words")
+    boxes = re.findall(r'<label class="alumni-box[^>]*>', html)
+    # What we asked, People, All questions and the story chapters' toolbar
+    assert len(boxes) == 4 and all('x-show="alumni.length" x-cloak' in b for b in boxes), boxes
+
+
+def show_all_reveals_every_response():
+    """One flat list cut by CSS. It used to be an Alpine x-if holding many rows,
+    which draws only the first of them: "Show 31 more" showed one."""
+    items = [{"respondent": f"P{i}", "value": "Yes"} for i in range(25)]
+    out = bd.paginated_responses(items, bd._text_response_item)
+    assert out.count('class="response-item"') == 25 and "x-if" not in out
+    assert "response-list--head" in out and "Show all 25 responses" in out
+    short = bd.paginated_responses(items[:20], bd._text_response_item)
+    assert "response-list--head" not in short and "<button" not in short
+
+
 def back_to_portal_link_is_hidden_until_the_portal_answers(html):
     m = re.search(r'<a id="walrus-portal-link" href="/"[^>]*>', html)
     assert m and " hidden" in m.group(0), m
@@ -558,6 +582,8 @@ def main():
     choice_answers_get_the_right_chart()
     the_oldest_runs_still_show_their_answers()
     info_tab_says_where_the_report_came_from()
+    alumni_can_be_sorted_last_and_hidden(html)
+    show_all_reveals_every_response()
     back_to_portal_link_is_hidden_until_the_portal_answers(html)
     raw_answers_are_escaped()
     test_beat_shows_headline_tag_and_base(html)
